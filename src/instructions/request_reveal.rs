@@ -11,6 +11,10 @@ use crate::state::spin::{Spin, SpinStatus};
 /// When a casino floor station watches this bet, the callback is also handed the house, the
 /// Magic context and the Magic program, which is what it needs to schedule the floor's publish.
 /// Accounts: [user, house, spin, identity, oracle_queue, slot_hashes, system_program, vrf_program]
+const ORACLE_QUEUE: Pubkey = Pubkey::from_str_const("5hBR571xnXppuCPveTrctfTU7tJLSN94nq7kv7FRK5Tc");
+const SLOT_HASHES: Pubkey = Pubkey::from_str_const("SysvarS1otHashes111111111111111111111111111");
+const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
+
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct RequestReveal;
 
@@ -29,6 +33,15 @@ impl RequestReveal {
         vrf_program: &AccountInfo,
     ) -> ProgramResult {
         let program_id = &crate::ID;
+        // The house signs this request, so it may only go to MagicBlock's VRF program, on its queue:
+        // any other program named here would act with the house's signature.
+        if *vrf_program.address() != casino_core::ids::VRF_PROGRAM
+            || *oracle_queue.address() != ORACLE_QUEUE
+            || *slot_hashes.address() != SLOT_HASHES
+            || *system_program.address() != SYSTEM_PROGRAM
+        {
+            return Err(ProgramError::IncorrectProgramId);
+        }
 
         let house_bump = pda::validate(program_id, house, &[b"house"])?;
         let identity_bump = pda::validate(program_id, identity, &[b"identity"])?;

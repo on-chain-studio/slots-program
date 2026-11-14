@@ -793,8 +793,9 @@ fn request_reveal(table: &Table) -> (Instruction, Vec<(Pubkey, Account)>) {
         AccountMeta::new(pda(&[b"house"]), false),
         AccountMeta::new(table.spin, false),
         AccountMeta::new_readonly(pda(&[b"identity"]), false),
-        AccountMeta::new(Pubkey::new_unique(), false),
-        AccountMeta::new_readonly(Pubkey::new_unique(), false),
+        // The request is pinned to the rollup's oracle queue and the slot hashes sysvar.
+        AccountMeta::new("5hBR571xnXppuCPveTrctfTU7tJLSN94nq7kv7FRK5Tc".parse().unwrap(), false),
+        AccountMeta::new_readonly("SysvarS1otHashes111111111111111111111111111".parse().unwrap(), false),
         AccountMeta::new_readonly(system, false),
         AccountMeta::new_readonly(vrf_program(), false),
     ]);
