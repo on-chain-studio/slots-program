@@ -1,6 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use casino_core::chain::*;
 use casino_core::observe;
+use casino_core::quests::{self, Quests};
 use casino_core::referral::{self, Referral};
 
 use crate::state::config::{MachineConfig, MAX_REELS};
@@ -23,9 +24,9 @@ pub enum SpinStatus {
 /// `["spin", user]` — reusable bet state. Collection retains the resolved result.
 ///
 /// Carries its own `terms`, copied from the shelf at purchase, so a rebalance cannot rewrite a
-/// bet someone already owns. After the terms come the generation, the player's [`Referral`]
-/// section and then, last, room for the casino floor's trailer, kept empty here so a spin is laid
-/// out exactly as where the floor runs: `[Spin][terms][generation][referral][trailer]`.
+/// bet someone already owns. After the terms come the generation, the player's [`Referral`] and
+/// [`Quests`] sections and then, last, room for the casino floor's trailer, kept empty here so a
+/// spin ends as it does where the floor runs: `[Spin][terms][generation][referral][quests][trailer]`.
 #[repr(C)]
 #[derive(Pod, Zeroable, Clone, Copy)]
 pub struct Spin {
@@ -59,11 +60,15 @@ impl Spin {
     pub const PERSISTENT_SIZE: usize = Self::WITH_TERMS + 8;
     /// Where the referral section sits: after the generation, before the floor's trailer.
     pub const REFERRAL_AT: usize = Self::PERSISTENT_SIZE;
-    /// With the referral section and the floor's trailer after the generation: what every bet is
-    /// placed at now. The trailer stays empty until the floor runs here; the size is the floor's
-    /// own, so a spin never needs a second migration when it does. A smaller spin is brought to
-    /// this one by its next bet.
-    pub const OBSERVED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE + observe::SIZE;
+    /// Where the quests section sits: after the referral section, before the floor's trailer.
+    pub const QUESTS_AT: usize = Self::REFERRAL_AT + referral::SIZE;
+    /// With the two sections and the floor's trailer after the generation: what every bet is
+    /// placed at now. The trailer is the account's last bytes, and stays empty until the floor
+    /// runs here. A spin of another size is brought to this one by its next bet.
+    pub const OBSERVED_SIZE: usize = Self::QUESTS_AT + quests::SIZE + observe::SIZE;
+    /// From before quests: the referral section, then the trailer. Its referral section is read
+    /// and written where it is until the next bet grows the spin.
+    pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE + observe::SIZE;
 
     /// The sizes before machines carried run rules (344-byte terms). A spin left at one of them
     /// is closed and re-created at the current size on its next bet, which needs its generation.
@@ -89,15 +94,30 @@ impl Spin {
         Ok(())
     }
 
-    /// The player's referral section, on a spin at the current size.
+    fn has_referral(len: usize) -> bool {
+        matches!(len, Self::OBSERVED_SIZE | Self::REFERRED_SIZE)
+    }
+
+    /// The player's referral section, on a spin at a size that has one.
     pub fn referral(account: &AccountInfo) -> Option<Referral> {
-        if account.data_len() != Self::OBSERVED_SIZE { return None; }
+        if !Self::has_referral(account.data_len()) { return None; }
         Referral::read(&account.try_borrow().ok()?, Self::REFERRAL_AT)
     }
 
     pub fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
-        if account.data_len() != Self::OBSERVED_SIZE { return Err(ProgramError::InvalidAccountData); }
+        if !Self::has_referral(account.data_len()) { return Err(ProgramError::InvalidAccountData); }
         section.write(&mut account.try_borrow_mut_data()?, Self::REFERRAL_AT)
+    }
+
+    /// The player's quests section, on a spin at the current size.
+    pub fn quests(account: &AccountInfo) -> Option<Quests> {
+        if account.data_len() != Self::OBSERVED_SIZE { return None; }
+        Quests::read(&account.try_borrow().ok()?, Self::QUESTS_AT)
+    }
+
+    pub fn write_quests(account: &AccountInfo, section: &Quests) -> ProgramResult {
+        if account.data_len() != Self::OBSERVED_SIZE { return Err(ProgramError::InvalidAccountData); }
+        section.write(&mut account.try_borrow_mut_data()?, Self::QUESTS_AT)
     }
 
     pub fn stops(&self) -> [u8; MAX_REELS] {

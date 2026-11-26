@@ -91,8 +91,9 @@ fn a_spin_is_its_head_its_terms_its_generation_its_referral_and_room_for_the_flo
     assert_eq!(Spin::WITH_TERMS, 160 + MACHINE_SIZE);
     assert_eq!(Spin::PERSISTENT_SIZE, Spin::WITH_TERMS + 8);
     assert_eq!(Spin::REFERRAL_AT, Spin::PERSISTENT_SIZE);
-    assert_eq!(Spin::OBSERVED_SIZE, Spin::PERSISTENT_SIZE + casino_core::referral::SIZE + casino_core::observe::SIZE);
-    assert_eq!((Spin::WITH_TERMS, Spin::PERSISTENT_SIZE, Spin::OBSERVED_SIZE), (664, 672, 1080));
+    assert_eq!(Spin::QUESTS_AT, Spin::REFERRAL_AT + casino_core::referral::SIZE);
+    assert_eq!(Spin::OBSERVED_SIZE, Spin::QUESTS_AT + casino_core::quests::SIZE + casino_core::observe::SIZE);
+    assert_eq!((Spin::WITH_TERMS, Spin::PERSISTENT_SIZE, Spin::REFERRED_SIZE, Spin::OBSERVED_SIZE), (664, 672, 1080, 1096));
     assert_eq!(&casino_core::referral::MAGIC, b"REFER001");
 }
 

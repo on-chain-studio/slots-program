@@ -1,8 +1,10 @@
 use borsh::{BorshDeserialize, BorshSerialize};
+use bytemuck::Zeroable;
 use casino_core::chain::*;
 use casino_core::magicblock::{create_ephemeral_account, resize_ephemeral_account, EPHEMERAL_VAULT_ID, MEMBER_READ};
 use casino_core::permission;
 use casino_core::ids::MAGIC_CONTEXT_ID;
+use casino_core::quests::Quests;
 use casino_core::referral::{self, Referral, Referrer};
 use casino_core::{pda, receipt, CoreError};
 
@@ -62,6 +64,7 @@ impl ResolveBet {
             program_id, spin_account, &[b"spin", self.human.as_ref()],
         )?;
         let kept = Spin::referral(spin_account);
+        let mut played = Spin::quests(spin_account).unwrap_or_else(Quests::zeroed);
         let (generation, previous_seed) = if spin_account.data_len() == 0 {
             (1, [0; 32])
         } else {
@@ -77,7 +80,7 @@ impl ResolveBet {
         let terms = *Config::item(config_account, self.machine_id)?;
 
         // Terms from before machines carried run rules are another shape: that spin is closed and
-        // created again. One from before referrals only grows at the end, in place, so its address
+        // created again. One from before referrals or quests only grows, in place, so its address
         // and the permission keyed to it stay; the house sponsors the difference, as it did the rent.
         if spin_account.data_len() != 0 && spin_account.data_len() < Spin::PERSISTENT_SIZE {
             receipt::close(magic_program, house, spin_account, ephemeral_vault, house_bump)?;
@@ -96,6 +99,10 @@ impl ResolveBet {
         // A spin starts unlinked, whether new or grown from before referrals; only a credit links it.
         let section = kept.unwrap_or_else(Referral::unlinked);
         Spin::write_referral(spin_account, &section)?;
+
+        // This callback only fires on a settled stake, so a bet counted is a bet paid for.
+        played.count(unix_timestamp()?);
+        Spin::write_quests(spin_account, &played)?;
 
         {
             let s = Spin::load_mut(spin_account)?;

@@ -14,7 +14,7 @@ pub enum GameError {
     RoundsExhausted    = 12,
     /// A hold names a reel this machine does not have.
     InvalidHold        = 13,
-    /// `HasPlayed`'s "no": the wallet has never spun.
+    /// `HasPlayed`'s and `PlayedEnough`'s "no": the wallet has not spun, or not as often.
     NotPlayed          = 14,
     /// The spin's player is owed referral earnings: claim them before the spin is closed.
     StillOwed          = 15,

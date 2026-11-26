@@ -34,6 +34,7 @@ pub mod instructions {
     pub mod resolve_collect;
     pub mod upgrade_permissions;
     pub mod has_played;
+    pub mod played_enough;
     pub mod credit_referral;
     pub mod link_referral;
     pub mod claim_referral;
@@ -534,5 +535,12 @@ impl Slots {
             executor.info.as_view(), house.info.as_view(), code.info.as_view(), spin.info.as_view(),
             magic_context.info.as_view(), magic_program.info.as_view(),
         )?)
+    }
+
+    /// MagicBlock Quests' lookup: has this wallet placed at least so many bets, on at least so
+    /// many days of this week? Asked and answered as `has_played` is.
+    #[instruction(discriminator = 34)]
+    pub fn played_enough<'a>(&self, verifier: &Signer<'a>, spin: &Account<'a>, args: played_enough::PlayedEnough) -> Result<()> {
+        Ok(args.process(verifier.info.as_view(), spin.info.as_view())?)
     }
 }

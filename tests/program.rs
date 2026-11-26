@@ -1107,3 +1107,47 @@ fn a_referrer_s_spin_of_the_oldest_layout_is_rewritten_once_collected_then_linke
     assert_eq!(section_after(&player, &result.resulting_accounts).referrer(), None, "and nobody is linked to it");
 }
 
+
+fn played_enough(signer: Pubkey, table: &Table, times: u64, days: u8) -> Instruction {
+    let mut data = slots::SlotsInstruction::PLAYED_ENOUGH.to_le_bytes().to_vec();
+    data.extend_from_slice(table.user.as_ref());
+    data.extend_from_slice(&times.to_le_bytes());
+    data.push(days);
+    Instruction::new_with_bytes(program(), &data, vec![AccountMeta::new_readonly(signer, true), AccountMeta::new_readonly(table.spin, false)])
+}
+
+#[test]
+#[ignore = "needs cargo build-sbf"]
+fn a_bet_counts_into_the_spin_s_quests_and_only_the_verifier_is_answered() {
+    use casino_core::quests::Quests;
+    let table = Table::new();
+    let referrer = Table::new();
+    // A linked spin from before quests: grown by this bet, its link kept.
+    let mut before = table.spin_at(Spin::OBSERVED_SIZE, SpinStatus::Collected, 0, 2);
+    linked(referrer.spin, 9).write(&mut before.data, Spin::REFERRAL_AT).unwrap();
+    before.data.truncate(Spin::REFERRED_SIZE);
+    let ix = resolve_bet(&table, &[]);
+    let mollusk = with_stand_ins();
+    let mut spin = before.clone();
+    for bet in 1..=2u64 {
+        let result = mollusk.process_instruction(&ix, &bet_accounts(&ix, &table, spin, vec![]));
+        assert_eq!(result.raw_result, Ok(()));
+        let section = section_after(&table, &result.resulting_accounts);
+        assert_eq!((section.referrer, section.since), (referrer.spin.to_bytes(), 9));
+        let data = table.data_after(&result.resulting_accounts);
+        assert_eq!(data.len(), Spin::OBSERVED_SIZE);
+        let quests = Quests::read(data, Spin::QUESTS_AT).unwrap();
+        assert_eq!((quests.plays, quests.days.count_ones()), (bet, 1));
+        spin = owned(data.to_vec());
+        bytemuck::from_bytes_mut::<Spin>(&mut spin.data[..Spin::SIZE]).status = SpinStatus::Collected as u64;
+    }
+    let ask = |signer, times, days, spin: &Account| {
+        let ix = played_enough(signer, &table, times, days);
+        mollusk.process_instruction(&ix, &[(signer, wallet()), (table.spin, spin.clone())]).raw_result
+    };
+    assert_eq!(ask(verifier(), 2, 1, &spin), Ok(()));
+    assert_eq!(ask(verifier(), 3, 0, &spin), custom(GameError::NotPlayed));
+    assert_eq!(ask(verifier(), 0, 2, &spin), custom(GameError::NotPlayed));
+    assert_eq!(ask(Pubkey::new_unique(), 0, 0, &spin), core(casino_core::CoreError::Unauthorized));
+    assert_eq!(ask(verifier(), 0, 0, &before), custom(GameError::NotPlayed), "a spin from before quests has bet nothing yet");
+}
