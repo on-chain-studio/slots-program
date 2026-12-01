@@ -39,11 +39,14 @@ pub mod instructions {
     pub mod link_referral;
     pub mod claim_referral;
     pub mod pay_referral;
+    pub mod schedule_collect;
+    pub mod pay_collect;
 }
 
 pub mod state;
 
 pub mod utils {
+    pub mod accounts;
     pub mod engine;
 }
 
@@ -445,6 +448,53 @@ impl Slots {
         )?)
     }
 
+    /// The house paying a spin it was asked to collect: the fire of the spin's payout crank, and
+    /// nothing else's.
+    #[instruction(discriminator = 26)]
+    pub fn pay_collect<'a>(
+        &self,
+        house: &mut Account<'a>,
+        house_ledger: &mut Account<'a>,
+        spin: &mut Account<'a>,
+        player_ledger: &mut Account<'a>,
+        vault_program: &Account<'a>,
+        analytics: &mut Account<'a>,
+        instructions: &Account<'a>,
+        crank: &mut Account<'a>,
+        ephemeral_vault: &mut Account<'a>,
+        magic_program: &Account<'a>,
+        args: pay_collect::PayCollect,
+    ) -> Result<()> {
+        let fire = casino_core::crank::Fire {
+            instructions: instructions.info.as_view(), crank: crank.info.as_view(),
+            vault: ephemeral_vault.info.as_view(), magic_program: magic_program.info.as_view(),
+        };
+        Ok(args.process(
+            house.info.as_view(), house_ledger.info.as_view(), spin.info.as_view(), player_ledger.info.as_view(),
+            vault_program.info.as_view(), analytics.info.as_view(), &fire,
+        )?)
+    }
+
+    /// Names no ledger: the player, their session key or — once nothing is left to decide —
+    /// anyone asks; the house's own crank pays (`PayCollect`).
+    #[instruction(discriminator = 27)]
+    pub fn schedule_collect<'a>(
+        &self,
+        collector: &Signer<'a>,
+        user: &Account<'a>,
+        house: &mut Account<'a>,
+        spin: &Account<'a>,
+        crank: &mut Account<'a>,
+        ephemeral_vault: &mut Account<'a>,
+        magic_program: &Account<'a>,
+        _hydra: &Account<'a>,
+    ) -> Result<()> {
+        Ok(schedule_collect::ScheduleCollect.process(
+            collector.info.as_view(), user.info.as_view(), house.info.as_view(), spin.info.as_view(),
+            crank.info.as_view(), ephemeral_vault.info.as_view(), magic_program.info.as_view(),
+        )?)
+    }
+
     /// MagicBlock Quests' lookup: has this wallet ever spun? Simulated on the TEE by the quest
     /// verifier key only; success means yes, `NotPlayed` no.
     #[instruction(discriminator = 28)]
@@ -452,27 +502,29 @@ impl Slots {
         Ok(args.process(verifier.info.as_view(), spin.info.as_view())?)
     }
 
-    /// The house crediting a referrer their cut of a referred stake. Only its own task fires it.
+    /// The house crediting a referrer their cut of a referred stake: a step of the player's
+    /// referral crank, and nothing else's.
     #[instruction(discriminator = 29)]
     pub fn credit_referral<'a>(
         &self,
-        executor: &Signer<'a>,
         house: &mut Account<'a>,
         spin: &mut Account<'a>,
         analytics: &mut Account<'a>,
+        player: &mut Account<'a>,
+        instructions: &Account<'a>,
+        crank: &mut Account<'a>,
         ephemeral_vault: &mut Account<'a>,
         magic_program: &Account<'a>,
-        rest: &Remaining<'a>,
         args: credit_referral::CreditReferral,
     ) -> Result<()> {
-        Ok(args.process(
-            executor.info.as_view(), house.info.as_view(), spin.info.as_view(), analytics.info.as_view(),
-            ephemeral_vault.info.as_view(), magic_program.info.as_view(),
-            &rest.iter().map(|account| *account.as_view()).collect::<Vec<_>>(),
-        )?)
+        let fire = casino_core::crank::Fire {
+            instructions: instructions.info.as_view(), crank: crank.info.as_view(),
+            vault: ephemeral_vault.info.as_view(), magic_program: magic_program.info.as_view(),
+        };
+        Ok(args.process(house.info.as_view(), spin.info.as_view(), analytics.info.as_view(), player.info.as_view(), &fire)?)
     }
 
-    /// Names no ledger: anyone asks, and the house's own `PayReferral` task pays the referrer.
+    /// Names no ledger: anyone asks, and the house's own crank pays the referrer (`PayReferral`).
     #[instruction(discriminator = 30)]
     pub fn claim_referral<'a>(
         &self,
@@ -480,31 +532,22 @@ impl Slots {
         user: &Account<'a>,
         house: &mut Account<'a>,
         spin: &Account<'a>,
-        magic_context: &mut Account<'a>,
+        crank: &mut Account<'a>,
+        ephemeral_vault: &mut Account<'a>,
         magic_program: &Account<'a>,
+        _hydra: &Account<'a>,
     ) -> Result<()> {
         Ok(claim_referral::ClaimReferral.process(
             claimer.info.as_view(), user.info.as_view(), house.info.as_view(), spin.info.as_view(),
-            magic_context.info.as_view(), magic_program.info.as_view(),
+            crank.info.as_view(), ephemeral_vault.info.as_view(), magic_program.info.as_view(),
         )?)
     }
 
-    /// The house paying a referrer what they are owed. Only its own task fires it.
+    /// The house paying a referrer what they are owed: a step of the spin's referral payout
+    /// crank, and nothing else's. `rest` is the look's accounts or the payment's, then the fire's.
     #[instruction(discriminator = 31)]
-    pub fn pay_referral<'a>(
-        &self,
-        executor: &Signer<'a>,
-        house: &mut Account<'a>,
-        house_ledger: &mut Account<'a>,
-        spin: &mut Account<'a>,
-        player_ledger: &mut Account<'a>,
-        vault_program: &Account<'a>,
-        analytics: &mut Account<'a>,
-    ) -> Result<()> {
-        Ok(pay_referral::PayReferral.process(
-            executor.info.as_view(), house.info.as_view(), house_ledger.info.as_view(), spin.info.as_view(),
-            player_ledger.info.as_view(), vault_program.info.as_view(), analytics.info.as_view(),
-        )?)
+    pub fn pay_referral<'a>(&self, house: &mut Account<'a>, rest: &Remaining<'a>, args: pay_referral::PayReferral) -> Result<()> {
+        Ok(args.process(house.info.as_view(), &rest.iter().map(|account| *account.as_view()).collect::<Vec<_>>())?)
     }
 
     /// Room for the referral counters on `["analytics"]`, on basenet while it is undelegated.
@@ -519,22 +562,25 @@ impl Slots {
         Ok(args.process::<Slots>(admin.info.as_view(), analytics.info.as_view(), system_program.info.as_view())?)
     }
 
-    /// The house finding the referrer behind a referral code. Only its own task fires it.
+    /// The house finding the referrer behind a referral code: the first step of the player's
+    /// referral crank, and nothing else's.
     #[instruction(discriminator = 33)]
     pub fn link_referral<'a>(
         &self,
-        executor: &Signer<'a>,
         house: &mut Account<'a>,
         code: &Account<'a>,
         spin: &Account<'a>,
-        magic_context: &mut Account<'a>,
+        instructions: &Account<'a>,
+        crank: &mut Account<'a>,
+        ephemeral_vault: &mut Account<'a>,
         magic_program: &Account<'a>,
         args: link_referral::LinkReferral,
     ) -> Result<()> {
-        Ok(args.process(
-            executor.info.as_view(), house.info.as_view(), code.info.as_view(), spin.info.as_view(),
-            magic_context.info.as_view(), magic_program.info.as_view(),
-        )?)
+        let fire = casino_core::crank::Fire {
+            instructions: instructions.info.as_view(), crank: crank.info.as_view(),
+            vault: ephemeral_vault.info.as_view(), magic_program: magic_program.info.as_view(),
+        };
+        Ok(args.process(house.info.as_view(), code.info.as_view(), spin.info.as_view(), &fire)?)
     }
 
     /// MagicBlock Quests' lookup: has this wallet placed at least so many bets, on at least so

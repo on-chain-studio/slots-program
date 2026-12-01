@@ -24,7 +24,14 @@ pub const PRIVATE_CASINO: Pubkey = Pubkey::from_str_const("EzQPZpLj8DccG7M7VCyr9
 /// target lives in the machines themselves — 90% RTP, where scratch cards run 80% + 10% pot.
 pub const TREASURIES: [&[u8]; 1] = [b"house"];
 
-/// `["analytics"]`, pinned so the referral tasks the house schedules need not derive it.
+/// `["house"]`, its bump and its vault ledger, pinned: the house makes the cranks its payouts and
+/// referral steps fire from, and each fire checks itself against the house's address.
+pub const HOUSE: Pubkey = Pubkey::from_str_const("az8St98hmKSvcVYumsMWTNfTgy6mrnTXJxpzpN6UdMb");
+pub const HOUSE_BUMP: u8 = 254;
+pub const HOUSE_SEEDS: &[&[u8]] = &[b"house", &[HOUSE_BUMP]];
+pub const HOUSE_LEDGER: Pubkey = Pubkey::from_str_const("GTKWfrZeQLCfx34pSR2fHSpvQCVVWxJkKASrtEXYhERf");
+
+/// `["analytics"]`, pinned so the steps the house's cranks fire need not derive it.
 pub const ANALYTICS: Pubkey = Pubkey::from_str_const("68XX3KGW2DjKgXPt9kUzq8pvUAdMze4BZzs3QhrVL6aa");
 
 impl Casino for Slots {

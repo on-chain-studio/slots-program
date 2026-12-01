@@ -11,6 +11,9 @@ use crate::utils::engine;
 /// automatically — on a hold machine it also works mid-sequence, since collecting grid N equals
 /// holding every reel and respinning, so stopping early forfeits nothing.
 ///
+/// Instruction 22 as every released client sends it, kept beside `ScheduleCollect` (27), which
+/// asks the house to pay by its own crank.
+///
 /// Only successful settlement marks the result collected. Marking it here would let an
 /// abandoned payout request consume a win without paying it.
 /// Accounts: [user, house, spin, receipt, ephemeral_vault, magic_program, vault_program,
@@ -39,6 +42,17 @@ pub fn payout(spin: &Spin, terms: &crate::state::MachineConfig) -> Result<u64, P
             let stops = engine::spin(terms, &spin.seed, 0, &spin.stops())?;
             Ok(engine::value(terms, &stops)?.lamports)
         }
+    }
+}
+
+/// Whether the rolled spin, paying `amount` if collected now, still has a round decision open: a
+/// hold respin, or a gamble win that can ride further. Shared with `ScheduleCollect`, so both
+/// collects refuse a stranger at the same moment.
+pub fn deciding(spin: &Spin, terms: &crate::state::MachineConfig, amount: u64) -> bool {
+    match terms.mode {
+        MODE_HOLD => spin.round + 1 < terms.rounds() as u64,
+        MODE_GAMBLE => amount > 0 && spin.round < terms.gamble_rungs as u64,
+        _ => false,
     }
 }
 
@@ -85,17 +99,11 @@ impl RequestCollect {
             }
             pda::validate(program_id, spin_account, &[b"spin", user.address().as_ref()])?;
             let amount = payout(spin, &terms)?;
-            // While a round decision is still open — a hold respin, or a gamble win that can
-            // ride further — only the consenter may collect. Otherwise a stranger could
-            // force-settle the current grid and rob the player of their remaining respins or
-            // ladder climbs. Once nothing is left to decide, collect stays permissionless so an
-            // abandoned finished spin can still be collected by anyone.
-            let deciding = match terms.mode {
-                MODE_HOLD => spin.round + 1 < terms.rounds() as u64,
-                MODE_GAMBLE => amount > 0 && spin.round < terms.gamble_rungs as u64,
-                _ => false,
-            };
-            if deciding && wallet.address().to_bytes() != spin.consenter {
+            // While a round decision is still open only the consenter may collect. Otherwise a
+            // stranger could force-settle the current grid and rob the player of their remaining
+            // respins or ladder climbs. Once nothing is left to decide, collect stays
+            // permissionless so an abandoned finished spin can still be collected by anyone.
+            if deciding(spin, &terms, amount) && wallet.address().to_bytes() != spin.consenter {
                 return Err(CoreError::Unauthorized.into());
             }
             amount

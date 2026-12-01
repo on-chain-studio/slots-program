@@ -32,6 +32,8 @@ struct Round<'p, 'c> {
     at: Endpoint,
     /// A referral code: read only while the player's spin is not linked yet.
     referrer: Option<Pubkey>,
+    /// Collect by asking the house's crank to pay (27) rather than by receipt (22).
+    scheduled: bool,
 }
 
 impl Round<'_, '_> {
@@ -69,9 +71,12 @@ impl Round<'_, '_> {
         let resolve = built(generated::Slots::resolve_bet_instruction(
             self.player.receipt(), vault::authority(), config(), house(), spin_of(&user), EPHEMERAL_VAULT, MAGIC_PROGRAM,
             analytics(), permission::address(&spin_of(&user)), PERMISSION_PROGRAM,
-            // No casino floor station: this is a spin played standing up. The magic context is for
-            // the referrer's credit, which a linked spin schedules on every bet, or the link.
-            vec![solarium_client::wire::AccountMeta::new(MAGIC_CONTEXT, false)],
+            // The spin's referral crank, which the settle makes to credit a linked spin's
+            // referrer or to find the one behind a code, and Hydra, which makes it.
+            vec![
+                solarium_client::wire::AccountMeta::new(casino_core::referral::refer_crank(&slots::ID, &house(), &spin_of(&user)), false),
+                solarium_client::wire::AccountMeta::new_readonly(casino_core::crank::HYDRA, false),
+            ],
             ResolveBet { human: user, machine_id: machine, consenter: session, referrer: Referrer(self.referrer.map(|r| r.to_bytes())) },
         ))?;
         self.player.play(&self.at, &[request, self.player.settle::<Slots>(resolve)]).await?;
@@ -132,6 +137,19 @@ impl Round<'_, '_> {
 
     async fn collect(&self) -> Result<()> {
         let (user, session) = (self.user(), self.player.session.pubkey());
+        if self.scheduled {
+            // 27: the ask names no ledger; the house's own crank pays in the next slot.
+            let ask = built(generated::Slots::schedule_collect_instruction(
+                session, user, house(), spin_of(&user), slots::instructions::pay_collect::crank(&spin_of(&user)),
+                EPHEMERAL_VAULT, MAGIC_PROGRAM, casino_core::crank::HYDRA,
+            ))?;
+            self.player.play(&self.at, &[ask]).await?;
+            return self.player
+                .until("the house's crank paying the spin", async || {
+                    Ok(self.spin().await?.is_none_or(|s| s.status == COLLECTED).then_some(()))
+                })
+                .await;
+        }
         let request = built(generated::Slots::request_collect_instruction(
             user, house(), spin_of(&user), self.player.receipt(), EPHEMERAL_VAULT, MAGIC_PROGRAM, VAULT_PROGRAM, session,
             Treasury::house::<Slots>().ledger, MAGIC_CONTEXT,
@@ -150,7 +168,7 @@ impl Round<'_, '_> {
     }
 }
 
-pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, referrer: Option<Pubkey>) -> Result<()> {
+pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, referrer: Option<Pubkey>, scheduled: bool) -> Result<()> {
     let Some(terms) = crate::machines_on_chain(chain).await?.into_iter().nth(machine as usize) else {
         bail!("machine {machine} is not on the shelf");
     };
@@ -163,7 +181,7 @@ pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, re
     // Enough for a spin, its retries and a gamble; a deposit tops up only the shortfall.
     let live = player.ready(terms.stake_lamports * 4, |m| println!("  ✅ {m}")).await?;
     println!("  ✅ live on the rollup with {live} lamports");
-    let round = Round { player: &player, at: player.rollup().await?, referrer };
+    let round = Round { player: &player, at: player.rollup().await?, referrer, scheduled };
     let before = player.ledger_at(&round.at).await?.map(|l| l.sol).unwrap_or(0);
 
     println!("2. bet");

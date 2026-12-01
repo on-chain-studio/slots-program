@@ -3,12 +3,13 @@ use bytemuck::Zeroable;
 use casino_core::chain::*;
 use casino_core::magicblock::{create_ephemeral_account, resize_ephemeral_account, EPHEMERAL_VAULT_ID, MEMBER_READ};
 use casino_core::permission;
-use casino_core::ids::MAGIC_CONTEXT_ID;
+use casino_core::crank::Maker;
 use casino_core::quests::Quests;
 use casino_core::referral::{self, Referral, Referrer};
 use casino_core::{pda, receipt, CoreError};
 
-use crate::constants::{ANALYTICS, PRIVATE_CASINO};
+use crate::constants::{ANALYTICS, HOUSE, HOUSE_SEEDS, PRIVATE_CASINO};
+use crate::utils::accounts::require;
 use crate::state::analytics::Analytics;
 use crate::state::spin::{self, Spin, SpinStatus};
 use crate::state::Config;
@@ -16,11 +17,11 @@ use crate::state::Config;
 /// Turns a settled stake into a spin. The seed comes later via `RequestReveal`, so a failed VRF
 /// request cannot unwind a bet that is already paid for.
 ///
-/// A linked player's settle, or one that names a referral code, also names the magic context after
-/// these: the stake schedules its referrer's credit, or the link, from here, so the client never
-/// names the referrer's account.
+/// A linked player's settle, or one that names a referral code, also names the spin's referral
+/// crank and Hydra after these: the stake makes the crank that credits its referrer, or finds the
+/// one behind the code, from here, so the client never names the referrer's account.
 /// Accounts: [receipt, vault_authority (signer), config, house, spin, ephemeral_vault,
-///            magic_program, analytics, spin_permission, permission_program, magic_context?]
+///            magic_program, analytics, spin_permission, permission_program, referral crank (w)?, hydra?]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct ResolveBet {
     pub human: Pubkey,
@@ -140,24 +141,28 @@ impl ResolveBet {
         // The referrer's credit is owed in lamports, so only a SOL stake earns one; a code still
         // links at no cut.
         let amount = if terms.mint == [0; 32] { referral::cut(terms.stake_lamports) } else { 0 };
-        let house_seeds: &[&[u8]] = &[b"house", &[house_bump]];
-        let magic_context = rest.iter().find(|a| *a.address() == MAGIC_CONTEXT_ID);
-        match (section.referrer(), self.referrer.0) {
-            // A settle without the magic context — an older client's — still settles; it only
-            // cannot schedule the credit, so that stake earns its referrer nothing.
-            (Some(account), _) if amount > 0 => if let Some(magic_context) = magic_context {
-                referral::schedule_credit(
-                    program_id, house, house_seeds, magic_context, magic_program,
-                    spin_account.address(), generation, &account, &ANALYTICS,
-                    crate::SlotsInstruction::CREDIT_REFERRAL, amount, false,
-                )?
-            },
-            (None, Some(code)) => referral::schedule_link(
-                program_id, house, house_seeds, magic_context.ok_or(ProgramError::NotEnoughAccountKeys)?, magic_program,
-                &Pubkey::new_from_array(code), spin_account.address(), generation,
-                crate::SlotsInstruction::LINK_REFERRAL, amount,
-            )?,
-            _ => {}
+        // The spin's referral crank credits the referrer, or finds the one behind a code. It is
+        // made whenever the settle names it — the rollup refuses a transaction naming a crank it
+        // does not make — and with nobody to credit it closes itself. A settle that does not name
+        // it, an older client's, still settles: that stake earns its referrer nothing, and links
+        // nobody.
+        let refer = referral::refer_crank(program_id, &HOUSE, spin_account.address());
+        if let Some(crank) = rest.iter().find(|account| *account.address() == refer) {
+            require(house, &HOUSE)?;
+            let maker = Maker { sponsor: house, sponsor_seeds: HOUSE_SEEDS, crank, vault: ephemeral_vault, magic_program };
+            match (section.referrer(), self.referrer.0) {
+                (Some(account), _) if amount > 0 => referral::schedule_credit(
+                    program_id, &maker, spin_account.address(), &account, &ANALYTICS,
+                    crate::SlotsInstruction::CREDIT_REFERRAL, amount, 0,
+                )?,
+                (None, Some(code)) => referral::schedule_link(
+                    program_id, &maker, &Pubkey::new_from_array(code), spin_account.address(),
+                    crate::SlotsInstruction::LINK_REFERRAL, amount,
+                )?,
+                _ => referral::schedule_link(
+                    program_id, &maker, &Pubkey::default(), spin_account.address(), crate::SlotsInstruction::LINK_REFERRAL, 0,
+                )?,
+            }
         }
 
         Ok(())

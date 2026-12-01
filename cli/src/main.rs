@@ -35,7 +35,6 @@ use casino_ops::{
 };
 use clap::{Parser, Subcommand};
 use casino_core::referral::{self, Counters, Referral};
-use casino_ops::magicblock::MAGIC_CONTEXT;
 use slots::instructions::{close_spin::CloseSpin, initialize::Initialize};
 use slots::GrowAnalytics;
 use slots::state::analytics::{self as analytics_state, Analytics};
@@ -150,6 +149,9 @@ enum Command {
         /// Read only while the player's spin is not linked yet.
         #[arg(long)]
         referrer: Option<Pubkey>,
+        /// Collect by asking the house's own crank to pay (27) rather than by receipt (22).
+        #[arg(long)]
+        scheduled: bool,
     },
     /// Empties and closes a wallet's vault ledger: brings it home from whichever rollup holds it,
     /// withdraws everything to the wallet, then closes the ledger, its permission and its session
@@ -310,7 +312,7 @@ async fn main() -> Result<()> {
             let player = Player::new(&chain, &wallet, slots::ID);
             let user = wallet.pubkey();
             let at = player.rollup().await?;
-            let ix = built(generated::Slots::claim_referral_instruction(user, user, house(), spin_of(&user), MAGIC_CONTEXT, MAGIC_PROGRAM))?;
+            let ix = built(generated::Slots::claim_referral_instruction(user, user, house(), spin_of(&user), casino_core::referral::pay_crank(&slots::ID, &house(), &spin_of(&user)), EPHEMERAL_VAULT, MAGIC_PROGRAM, casino_core::crank::HYDRA))?;
             at.send(&[ix], &[&wallet]).await?;
             println!("✅ claimed: the house's task pays {user} what it is owed");
             Ok(())
@@ -353,7 +355,7 @@ async fn main() -> Result<()> {
                 Ok(_) => println!("✅ the spin of {user} is closed, its rent back with the house"),
                 // What a referrer is owed lives on their spin: it is paid out first, then closed.
                 Err(e) if format!("{e:#}").contains(STILL_OWED) => {
-                    let claim = built(generated::Slots::claim_referral_instruction(admin, user, house(), spin_of(&user), MAGIC_CONTEXT, MAGIC_PROGRAM))?;
+                    let claim = built(generated::Slots::claim_referral_instruction(admin, user, house(), spin_of(&user), casino_core::referral::pay_crank(&slots::ID, &house(), &spin_of(&user)), EPHEMERAL_VAULT, MAGIC_PROGRAM, casino_core::crank::HYDRA))?;
                     rollup.send(&[claim], &[&chain.admin]).await?;
                     println!("⏸  {user} is owed referral earnings: claimed — the house's task pays them; run close-spin again once it has");
                 }
@@ -361,12 +363,12 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Play { machine, close, wallet, referrer } => {
+        Command::Play { machine, close, wallet, referrer, scheduled } => {
             let wallet = match wallet {
                 Some(path) => keys::read(&path)?,
                 None => chain.admin.insecure_clone(),
             };
-            play::play(&chain, &wallet, machine, close, referrer).await
+            play::play(&chain, &wallet, machine, close, referrer, scheduled).await
         }
         Command::ClearLedger { wallet } => clear_ledger(&chain, &keys::read(&wallet)?).await,
         Command::Admin(command) => command.run::<Slots>(&chain).await,
