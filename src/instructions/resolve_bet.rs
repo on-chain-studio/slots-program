@@ -148,13 +148,13 @@ impl ResolveBet {
             (Some(account), _) if amount > 0 => if let Some(magic_context) = magic_context {
                 referral::schedule_credit(
                     program_id, house, house_seeds, magic_context, magic_program,
-                    spin_account.address(), generation, &account, &ANALYTICS,
+                    spin_account, Spin::CREDIT_MARK, generation, &account, &ANALYTICS,
                     crate::SlotsInstruction::CREDIT_REFERRAL, amount, false,
                 )?
             },
             (None, Some(code)) => referral::schedule_link(
                 program_id, house, house_seeds, magic_context.ok_or(ProgramError::NotEnoughAccountKeys)?, magic_program,
-                &Pubkey::new_from_array(code), spin_account.address(), generation,
+                &Pubkey::new_from_array(code), spin_account, Spin::LINK_MARK, generation,
                 crate::SlotsInstruction::LINK_REFERRAL, amount,
             )?,
             _ => {}

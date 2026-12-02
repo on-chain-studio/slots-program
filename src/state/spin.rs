@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use casino_core::chain::*;
+use casino_core::marker;
 use casino_core::observe;
 use casino_core::quests::{self, Quests};
 use casino_core::referral::{self, Referral};
@@ -62,10 +63,17 @@ impl Spin {
     pub const REFERRAL_AT: usize = Self::PERSISTENT_SIZE;
     /// Where the quests section sits: after the referral section, before the floor's trailer.
     pub const QUESTS_AT: usize = Self::REFERRAL_AT + referral::SIZE;
-    /// With the two sections and the floor's trailer after the generation: what every bet is
-    /// placed at now. The trailer is the account's last bytes, and stays empty until the floor
-    /// runs here. A spin of another size is brought to this one by its next bet.
-    pub const OBSERVED_SIZE: usize = Self::QUESTS_AT + quests::SIZE + observe::SIZE;
+    /// Where the markers of what the house has scheduled for this spin's stake sit, after the
+    /// quests section: the link of its player to a referrer, then the credit of the stake's cut.
+    pub const LINK_MARK: usize = Self::QUESTS_AT + quests::SIZE;
+    pub const CREDIT_MARK: usize = Self::LINK_MARK + marker::SIZE;
+    /// With the two sections, the markers and the floor's trailer after the generation: what
+    /// every bet is placed at now. The trailer is the account's last bytes, and stays empty until
+    /// the floor runs here. A spin of another size is brought to this one by its next bet.
+    pub const OBSERVED_SIZE: usize = Self::CREDIT_MARK + marker::SIZE + observe::SIZE;
+    /// From before the markers: the two sections, then the trailer. Its sections are read, and its
+    /// referral section written, where they are until the next bet grows the spin.
+    pub const QUESTED_SIZE: usize = Self::QUESTS_AT + quests::SIZE + observe::SIZE;
     /// From before quests: the referral section, then the trailer. Its referral section is read
     /// and written where it is until the next bet grows the spin.
     pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE + observe::SIZE;
@@ -95,7 +103,7 @@ impl Spin {
     }
 
     fn has_referral(len: usize) -> bool {
-        matches!(len, Self::OBSERVED_SIZE | Self::REFERRED_SIZE)
+        matches!(len, Self::OBSERVED_SIZE | Self::QUESTED_SIZE | Self::REFERRED_SIZE)
     }
 
     /// The player's referral section, on a spin at a size that has one.
@@ -109,9 +117,9 @@ impl Spin {
         section.write(&mut account.try_borrow_mut_data()?, Self::REFERRAL_AT)
     }
 
-    /// The player's quests section, on a spin at the current size.
+    /// The player's quests section, on a spin at a size that has one.
     pub fn quests(account: &AccountInfo) -> Option<Quests> {
-        if account.data_len() != Self::OBSERVED_SIZE { return None; }
+        if !matches!(account.data_len(), Self::OBSERVED_SIZE | Self::QUESTED_SIZE) { return None; }
         Quests::read(&account.try_borrow().ok()?, Self::QUESTS_AT)
     }
 

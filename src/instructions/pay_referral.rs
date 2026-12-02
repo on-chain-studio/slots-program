@@ -6,9 +6,11 @@ use crate::constants::ANALYTICS;
 use crate::state::analytics::Analytics;
 use crate::state::spin::Spin;
 
-/// The house paying a referrer what they are owed. Only its own task fires it: the executor
-/// signs for the house that scheduled it. Nothing owed by the time it fires is nothing to do.
-/// Accounts: [executor (signer), house, house_ledger, spin, player_ledger, vault_program, analytics]
+/// The house paying a referrer what they are owed, fired by the task a claim schedules. Nobody
+/// signs it and it carries no marker: it only pays the spin's own player what the spin says they
+/// are owed, once, which anyone may ask for with a claim. Nothing owed by the time it fires is
+/// nothing to do.
+/// Accounts: [house, house_ledger, spin, player_ledger, vault_program, analytics]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct PayReferral;
 
@@ -17,7 +19,6 @@ impl PayReferral {
     #[allow(clippy::too_many_arguments)]
     pub fn process(
         &self,
-        executor: &AccountInfo,
         house: &AccountInfo,
         house_ledger: &AccountInfo,
         spin_account: &AccountInfo,
@@ -27,7 +28,6 @@ impl PayReferral {
     ) -> ProgramResult {
         let program_id = &crate::ID;
         let house_bump = pda::validate(program_id, house, &[b"house"])?;
-        referral::require_executor(executor, house)?;
         if *house_ledger.address() != vault::ledger(house.address()) || *analytics_account.address() != ANALYTICS {
             return Err(CoreError::InvalidPDA.into());
         }

@@ -10,20 +10,21 @@ use crate::state::analytics::Analytics;
 use crate::state::spin::{Spin, SpinStatus};
 
 /// Credits a referrer their cut of a stake: the house's task, scheduled when a referred player's
-/// stake settled. The amount is the task's own, and only the house's executor signs one.
+/// stake settled. Nobody signs it: the spin of the player whose stake it is holds its marker
+/// (`Spin::CREDIT_MARK`), and a credit that is not the one the house scheduled does nothing.
 ///
 /// A referrer's spin of any earlier layout is brought to the current one here, unlinked, so no
 /// credit waits on their next bet: one from before referrals grows in place; an older one is
 /// rewritten once its bet is collected, keeping the generation. A spin gone, or an old one still in play, is left alone: the house keeps that cut.
 ///
-/// A credit from a link names the player's spin after these, and links it to the referrer's spin
-/// only once that can hold its credits; a player linked to someone else since is left alone, and so
-/// is the cut.
-/// Accounts: [executor (signer), house, spin (the referrer's), analytics, ephemeral_vault,
-///            magic_program, player's spin?]
+/// A credit from a link also links the player's spin to the referrer's spin, only once that can
+/// hold its credits; a player linked to someone else since is left alone, and so is the cut.
+/// Accounts: [house, spin (the referrer's), analytics, ephemeral_vault, magic_program,
+///            player's spin]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct CreditReferral {
     pub amount: u64,
+    pub link:   bool,
 }
 
 impl CreditReferral {
@@ -31,19 +32,28 @@ impl CreditReferral {
     #[allow(clippy::too_many_arguments)]
     pub fn process(
         &self,
-        executor: &AccountInfo,
         house: &AccountInfo,
         spin_account: &AccountInfo,
         analytics_account: &AccountInfo,
         ephemeral_vault: &AccountInfo,
         magic_program: &AccountInfo,
-        rest: &[AccountInfo],
+        player: &AccountInfo,
     ) -> ProgramResult {
         let program_id = &crate::ID;
         let house_bump = pda::validate(program_id, house, &[b"house"])?;
-        referral::require_executor(executor, house)?;
         if *analytics_account.address() != ANALYTICS || *ephemeral_vault.address() != EPHEMERAL_VAULT_ID {
             return Err(CoreError::InvalidPDA.into());
+        }
+        if player.data_len() != Spin::OBSERVED_SIZE || !player.owned_by(program_id) {
+            return Ok(());
+        }
+        let owner = Spin::load(player)?.user;
+        pda::validate(program_id, player, &[b"spin", &owner])?;
+        if !referral::credit_scheduled(
+            program_id, house.address(), spin_account.address(), &ANALYTICS, crate::SlotsInstruction::CREDIT_REFERRAL,
+            self.amount, player, self.link, Spin::CREDIT_MARK,
+        )? {
+            return Ok(());
         }
         if spin_account.data_len() < Spin::SIZE || !spin_account.owned_by(program_id) {
             return Ok(());
@@ -56,12 +66,10 @@ impl CreditReferral {
             return Ok(());
         }
 
-        if let Some(player) = rest.first() {
-            if player.address() == spin_account.address() || !player.owned_by(program_id) {
+        if self.link {
+            if player.address() == spin_account.address() {
                 return Ok(());
             }
-            let owner = Spin::load(player)?.user;
-            pda::validate(program_id, player, &[b"spin", &owner])?;
             let Some(mut linked) = Spin::referral(player) else { return Ok(()) };
             if !linked.link(spin_account.address(), Clock::get()?.unix_timestamp, Analytics::referrals(analytics_account)) {
                 return Ok(());

@@ -3,11 +3,13 @@ use casino_core::chain::*;
 use casino_core::{pda, referral};
 
 use crate::constants::ANALYTICS;
+use crate::state::spin::Spin;
 
 /// Finds the referrer behind a referral code: the house's task, scheduled when an unlinked
 /// player's stake settled naming one. The code is the referrer's player account in any game;
 /// its owner's spin here gets the credit that links the player, if that spin exists.
-/// Accounts: [executor (signer), house, code, spin (the player's), magic_context, magic_program]
+/// Nobody signs it: the player's spin holds its marker, and the marker of the credit it schedules.
+/// Accounts: [house, code, spin (the player's), magic_context, magic_program]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct LinkReferral {
     pub amount: u64,
@@ -19,7 +21,6 @@ impl LinkReferral {
     #[allow(clippy::too_many_arguments)]
     pub fn process(
         &self,
-        executor: &AccountInfo,
         house: &AccountInfo,
         code: &AccountInfo,
         spin_account: &AccountInfo,
@@ -29,9 +30,10 @@ impl LinkReferral {
         let program_id = &crate::ID;
         let house_bump = pda::validate(program_id, house, &[b"house"])?;
         referral::link(
-            program_id, executor, house, &[b"house", &[house_bump]], code, spin_account,
+            program_id, house, &[b"house", &[house_bump]], code, spin_account,
             magic_context, magic_program, b"spin", &ANALYTICS,
-            crate::SlotsInstruction::CREDIT_REFERRAL, self.amount, self.generation,
+            crate::SlotsInstruction::LINK_REFERRAL, crate::SlotsInstruction::CREDIT_REFERRAL,
+            self.amount, self.generation, Spin::LINK_MARK, Spin::CREDIT_MARK,
         )
     }
 }
