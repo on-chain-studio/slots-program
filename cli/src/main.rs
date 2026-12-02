@@ -299,7 +299,7 @@ async fn main() -> Result<()> {
                 println!("no spin for {user}");
                 return Ok(());
             };
-            match matches!(account.data.len(), Spin::OBSERVED_SIZE | slots::migrations::markers::SPIN_SIZE | Spin::REFERRED_SIZE).then(|| Referral::read(&account.data, Spin::REFERRAL_AT)).flatten() {
+            match matches!(account.data.len(), Spin::OBSERVED_SIZE | slots::migrations::markers::SPIN_SIZE | slots::migrations::markers::DEVNET_SPIN_SIZE | Spin::REFERRED_SIZE).then(|| Referral::read(&account.data, Spin::REFERRAL_AT)).flatten() {
                 Some(r) => print_referral(&user, &spin_of(&user), &r),
                 None => println!("the spin of {user} is from before referrals: its next bet adds the section"),
             }
