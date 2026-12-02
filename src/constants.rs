@@ -4,6 +4,7 @@
 
 use casino_core::chain::*;
 use casino_core::ids::{DEV_KEY, OPS_KEY, OPS_ONLY};
+use casino_core::permission;
 use casino_core::Casino;
 
 use crate::Slots;
@@ -12,6 +13,13 @@ use crate::Slots;
 /// analytics watcher) and the ops key. Reading is all the dev key does here — it signs no admin
 /// instruction, see `ADMINS` below.
 pub const ANALYTICS_READERS: [Pubkey; 2] = [DEV_KEY, OPS_KEY];
+
+/// Who the analytics permission names: the program and the vault, which are top-level over the
+/// settles that write the counters, then the analytics readers. `initialize` creates the
+/// permission with these; `sync_analytics_permission` brings a live one back to them.
+pub fn analytics_members() -> Vec<Pubkey> {
+    permission::members(&crate::ID, &ANALYTICS_READERS)
+}
 
 /// The key MagicBlock Quests' lookup signs `HasPlayed` with. It holds nothing and signs only
 /// simulations; whoever has it learns whether a wallet has ever spun, and nothing else.

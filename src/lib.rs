@@ -519,6 +519,21 @@ impl Slots {
         Ok(args.process::<Slots>(admin.info.as_view(), analytics.info.as_view(), system_program.info.as_view())?)
     }
 
+    /// Admin: rewrites the analytics permission to exactly the members the program names.
+    #[instruction(discriminator = 35)]
+    pub fn sync_analytics_permission<'a>(
+        &self,
+        admin: &Signer<'a>,
+        analytics: &Account<'a>,
+        permission: &mut Account<'a>,
+        permission_program: &Account<'a>,
+    ) -> Result<()> {
+        Ok(SyncAnalyticsPermission.process::<Slots>(
+            admin.info.as_view(), analytics.info.as_view(), permission.info.as_view(), permission_program.info.as_view(),
+            constants::analytics_members(),
+        )?)
+    }
+
     /// The house finding the referrer behind a referral code. Only its own task fires it.
     #[instruction(discriminator = 33)]
     pub fn link_referral<'a>(
