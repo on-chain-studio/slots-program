@@ -530,7 +530,6 @@ impl Slots {
     ) -> Result<()> {
         Ok(SyncAnalyticsPermission.process::<Slots>(
             admin.info.as_view(), analytics.info.as_view(), permission.info.as_view(), permission_program.info.as_view(),
-            constants::analytics_members(),
         )?)
     }
 
