@@ -90,6 +90,8 @@ impl ResolveBet {
                 Spin::OBSERVED_SIZE as u32, &[HOUSE_SEEDS])?;
             spin_account.try_borrow_mut_data()?[Spin::REFERRAL_AT..].fill(0);
         }
+        // Whatever layout it came from, it is today's now, and says so.
+        Spin::stamp(spin_account)?;
         Spin::set_generation(spin_account, generation)?;
 
         // A spin starts unlinked, whether new or grown from before referrals; only a credit links it.

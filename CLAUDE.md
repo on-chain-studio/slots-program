@@ -8,7 +8,7 @@ with Solarium's `#[program]`, on top of `casino-core`. Also holds the game engin
 - `src/instructions/` — one file per game instruction (`request_bet`, `resolve_bet`, `request_reveal`, `callback_reveal`, `hold`, `gamble`, `request_collect`, `resolve_collect`, `set_machine`, `close_spin`, `initialize`).
 - `src/state/` — bytemuck accounts: `config.rs` (the shelf of machines), `spin.rs` (per player), `analytics.rs`.
 - `src/constants.rs`, `src/error.rs` — fixed accounts and the `Casino` impl inputs; game error codes.
-- `src/migrations/` — `markers.rs`, `referrals.rs`.
+- `src/migrations/` — `unversioned.rs` (the only place a spin is told apart by its size: spins that still say version 1), `markers.rs`, `referrals.rs`. A spin's version decides its layout; a new layout raises `spin::VERSION` and adds no size.
 - `src/utils/engine.rs` — bridge to the engine.
 - `engine/` — `slots-engine`, its own crate: the rules, shared by the program and the wasm client. `engine/examples/solve.rs` writes `scripts/machines.json`.
 - `cli/` — `slots-ops`, its own workspace (own lockfile), built on `casino-ops` and the client Solarium generates. `cli/src/play.rs` is the smoke play, `cli/src/machines.rs` the sheet.

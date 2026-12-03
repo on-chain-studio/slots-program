@@ -21,6 +21,7 @@ pub mod constants;
 pub mod migrations {
     pub mod markers;
     pub mod referrals;
+    pub mod unversioned;
 }
 pub mod error;
 

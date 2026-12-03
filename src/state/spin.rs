@@ -8,13 +8,15 @@ use casino_core::referral::{self, Referral};
 
 use crate::constants::PRIVATE_CASINO;
 use crate::error::GameError;
-use crate::migrations::{markers, referrals};
+use crate::migrations::{referrals, unversioned};
 use crate::state::analytics::Analytics;
 use crate::state::config::{MachineConfig, MAX_REELS};
 use crate::Slots;
 
 pub const DISCRIMINATOR: u64 = 3;
-pub const VERSION:       u64 = 1;
+/// The layout's number: every change to what a spin account holds raises it. A spin that says
+/// [`unversioned::VERSION`] is from before that was kept, and is told apart by its size there.
+pub const VERSION:       u64 = 2;
 
 #[repr(u64)]
 #[derive(Clone, Copy, PartialEq)]
@@ -74,26 +76,25 @@ impl Spin {
     /// with the amount still pending beside it (`referral::CREDIT_SLOT`).
     pub const MARKERS_AT: usize = Self::QUESTS_AT + quests::SIZE;
     /// With the two sections, the markers and the floor's trailer after the generation: what
-    /// every bet is placed at now. The trailer is the account's last bytes, and stays empty until
-    /// the floor runs here. A spin of another size is brought to this one by its next bet.
+    /// every bet is placed at now, and what [`VERSION`] means. The trailer is the account's last
+    /// bytes, and stays empty until the floor runs here. A spin of an earlier layout is brought
+    /// to this one by its next bet.
     pub const OBSERVED_SIZE: usize = <Self as Referred>::CREDIT_MARK + referral::CREDIT_SLOT + observe::SIZE;
     /// From before quests: the referral section, then the trailer. Its referral section is read
     /// and written where it is until the next bet grows the spin.
     pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE + observe::SIZE;
 
-    /// The sizes before machines carried run rules (344-byte terms). A spin left at one of them
-    /// is closed and re-created at the current size on its next bet, which needs its generation.
-    const LEGACY_WITH_TERMS: usize = Self::SIZE + 344;
-    const LEGACY_PERSISTENT_SIZE: usize = Self::LEGACY_WITH_TERMS + 8;
-
     // After the terms, so existing offsets are unchanged.
     pub fn generation(account: &AccountInfo) -> Result<u64, ProgramError> {
-        let data = account.try_borrow()?;
-        let at = match data.len() {
-            Self::WITH_TERMS | Self::LEGACY_WITH_TERMS => return Ok(0),
-            Self::LEGACY_PERSISTENT_SIZE => Self::LEGACY_WITH_TERMS,
-            _ => Self::WITH_TERMS,
+        let at = if Self::versioned(account) {
+            Self::WITH_TERMS
+        } else {
+            match unversioned::generation_at(account.data_len()) {
+                Some(at) => at,
+                None => return Ok(0),
+            }
         };
+        let data = account.try_borrow()?;
         let bytes = data.get(at..at + 8).ok_or(ProgramError::InvalidAccountData)?;
         Ok(u64::from_le_bytes(bytes.try_into().unwrap()))
     }
@@ -105,12 +106,29 @@ impl Spin {
         Ok(())
     }
 
-    fn has_referral(len: usize) -> bool {
-        matches!(len, Self::OBSERVED_SIZE | markers::SPIN_SIZE | markers::DEVNET_SPIN_SIZE | Self::REFERRED_SIZE)
+    /// The version written on the account, whatever layout wrote it.
+    pub fn version(account: &AccountInfo) -> Option<u64> {
+        let data = account.try_borrow().ok()?;
+        Some(u64::from_le_bytes(data.get(8..16)?.try_into().ok()?))
+    }
+
+    /// Whether the account says it is at today's layout.
+    pub fn versioned(account: &AccountInfo) -> bool {
+        Self::version(account) == Some(VERSION)
+    }
+
+    /// Writes today's version on an account just brought to today's layout.
+    pub fn stamp(account: &AccountInfo) -> ProgramResult {
+        account.try_borrow_mut_data()?.get_mut(8..16).ok_or(ProgramError::InvalidAccountData)?.copy_from_slice(&VERSION.to_le_bytes());
+        Ok(())
+    }
+
+    fn has_referral(account: &AccountInfo) -> bool {
+        Self::versioned(account) || unversioned::has_referral(account.data_len())
     }
 
     pub fn write_quests(account: &AccountInfo, section: &Quests) -> ProgramResult {
-        if account.data_len() != Self::OBSERVED_SIZE { return Err(ProgramError::InvalidAccountData); }
+        if !Self::versioned(account) { return Err(ProgramError::InvalidAccountData); }
         section.write(&mut account.try_borrow_mut_data()?, Self::QUESTS_AT)
     }
 
@@ -132,7 +150,7 @@ impl Spin {
         let s = bytemuck::try_from_bytes::<Self>(&data[..Self::SIZE])
             .map_err(|_| ProgramError::InvalidAccountData)
             .map(|r| unsafe { &*(r as *const Self) })?;
-        if s.version != VERSION { return Err(ProgramError::InvalidAccountData); }
+        if s.version != VERSION && s.version != unversioned::VERSION { return Err(ProgramError::InvalidAccountData); }
         Ok(s)
     }
 
@@ -144,7 +162,7 @@ impl Spin {
             .map(|r| unsafe { &mut *(r as *mut Self) })?;
         // 0 is a just-created account the settle callback is about to initialise. Every other
         // writer is gated on a status a zeroed spin cannot have. Reads use `load`, which is strict.
-        if s.version != 0 && s.version != VERSION { return Err(ProgramError::InvalidAccountData); }
+        if s.version != 0 && s.version != VERSION && s.version != unversioned::VERSION { return Err(ProgramError::InvalidAccountData); }
         Ok(s)
     }
 
@@ -187,7 +205,7 @@ impl Quested for Spin {
     const NOT_PLAYED: u32 = GameError::NotPlayed as u32;
 
     fn quests(account: &AccountInfo) -> Option<Quests> {
-        if !matches!(account.data_len(), Self::OBSERVED_SIZE | markers::SPIN_SIZE | markers::DEVNET_SPIN_SIZE) { return None; }
+        if !Self::versioned(account) && !unversioned::has_quests(account.data_len()) { return None; }
         Quests::read(&account.try_borrow().ok()?, Self::QUESTS_AT)
     }
 }
@@ -202,7 +220,7 @@ impl Referred for Spin {
     const PAY: u64 = crate::SlotsInstruction::PAY_REFERRAL;
 
     fn current(account: &AccountInfo) -> bool {
-        account.data_len() == Self::OBSERVED_SIZE && account.owned_by(&crate::ID)
+        account.owned_by(&crate::ID) && (Self::versioned(account) || unversioned::current(account.data_len()))
     }
 
     fn exists(account: &AccountInfo) -> bool {
@@ -210,12 +228,12 @@ impl Referred for Spin {
     }
 
     fn referral(account: &AccountInfo) -> Option<Referral> {
-        if !Self::has_referral(account.data_len()) { return None; }
+        if !Self::has_referral(account) { return None; }
         Referral::read(&account.try_borrow().ok()?, Self::REFERRAL_AT)
     }
 
     fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
-        if !Self::has_referral(account.data_len()) { return Err(ProgramError::InvalidAccountData); }
+        if !Self::has_referral(account) { return Err(ProgramError::InvalidAccountData); }
         section.write(&mut account.try_borrow_mut_data()?, Self::REFERRAL_AT)
     }
 

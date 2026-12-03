@@ -34,6 +34,7 @@ pub fn bring_up(
         let mut data = spin_account.try_borrow_mut_data()?;
         data[if in_place { Spin::REFERRAL_AT } else { Spin::SIZE }..].fill(0);
     }
+    Spin::stamp(spin_account)?;
     if let Some(generation) = generation {
         Spin::set_generation(spin_account, generation)?;
     }
