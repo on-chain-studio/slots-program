@@ -2,11 +2,16 @@ use bytemuck::{Pod, Zeroable};
 use casino_core::chain::*;
 use casino_core::marker;
 use casino_core::observe;
+use casino_core::play::{Play, Quested, Referred};
 use casino_core::quests::{self, Quests};
 use casino_core::referral::{self, Referral};
 
-use crate::migrations::markers;
+use crate::constants::PRIVATE_CASINO;
+use crate::error::GameError;
+use crate::migrations::{markers, referrals};
+use crate::state::analytics::Analytics;
 use crate::state::config::{MachineConfig, MAX_REELS};
+use crate::Slots;
 
 pub const DISCRIMINATOR: u64 = 3;
 pub const VERSION:       u64 = 1;
@@ -67,12 +72,11 @@ impl Spin {
     /// Where the markers of what the house has scheduled for this spin's stake sit, after the
     /// quests section: the link of its player to a referrer, then the credit of the stake's cut
     /// with the amount still pending beside it (`referral::CREDIT_SLOT`).
-    pub const LINK_MARK: usize = Self::QUESTS_AT + quests::SIZE;
-    pub const CREDIT_MARK: usize = Self::LINK_MARK + marker::SIZE;
+    pub const MARKERS_AT: usize = Self::QUESTS_AT + quests::SIZE;
     /// With the two sections, the markers and the floor's trailer after the generation: what
     /// every bet is placed at now. The trailer is the account's last bytes, and stays empty until
     /// the floor runs here. A spin of another size is brought to this one by its next bet.
-    pub const OBSERVED_SIZE: usize = Self::CREDIT_MARK + referral::CREDIT_SLOT + observe::SIZE;
+    pub const OBSERVED_SIZE: usize = <Self as Referred>::CREDIT_MARK + referral::CREDIT_SLOT + observe::SIZE;
     /// From before quests: the referral section, then the trailer. Its referral section is read
     /// and written where it is until the next bet grows the spin.
     pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE + observe::SIZE;
@@ -103,23 +107,6 @@ impl Spin {
 
     fn has_referral(len: usize) -> bool {
         matches!(len, Self::OBSERVED_SIZE | markers::SPIN_SIZE | markers::DEVNET_SPIN_SIZE | Self::REFERRED_SIZE)
-    }
-
-    /// The player's referral section, on a spin at a size that has one.
-    pub fn referral(account: &AccountInfo) -> Option<Referral> {
-        if !Self::has_referral(account.data_len()) { return None; }
-        Referral::read(&account.try_borrow().ok()?, Self::REFERRAL_AT)
-    }
-
-    pub fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
-        if !Self::has_referral(account.data_len()) { return Err(ProgramError::InvalidAccountData); }
-        section.write(&mut account.try_borrow_mut_data()?, Self::REFERRAL_AT)
-    }
-
-    /// The player's quests section, on a spin at a size that has one.
-    pub fn quests(account: &AccountInfo) -> Option<Quests> {
-        if !matches!(account.data_len(), Self::OBSERVED_SIZE | markers::SPIN_SIZE | markers::DEVNET_SPIN_SIZE) { return None; }
-        Quests::read(&account.try_borrow().ok()?, Self::QUESTS_AT)
     }
 
     pub fn write_quests(account: &AccountInfo, section: &Quests) -> ProgramResult {
@@ -179,5 +166,70 @@ impl Spin {
         let mut data = account.try_borrow_mut_data()?;
         data[Self::SIZE..Self::WITH_TERMS].copy_from_slice(bytemuck::bytes_of(terms));
         Ok(())
+    }
+}
+
+impl Play for Spin {
+    type Game = Slots;
+    const SEED: &'static [u8] = b"spin";
+
+    /// The player, and the casino floor that plays on the player's behalf.
+    fn members(human: &Pubkey) -> Vec<Pubkey> {
+        casino_core::permission::ephemeral_members(&[*human, PRIVATE_CASINO])
+    }
+
+    fn owner(account: &AccountInfo) -> Result<[u8; 32], ProgramError> {
+        Ok(Self::load(account)?.user)
+    }
+}
+
+impl Quested for Spin {
+    const NOT_PLAYED: u32 = GameError::NotPlayed as u32;
+
+    fn quests(account: &AccountInfo) -> Option<Quests> {
+        if !matches!(account.data_len(), Self::OBSERVED_SIZE | markers::SPIN_SIZE | markers::DEVNET_SPIN_SIZE) { return None; }
+        Quests::read(&account.try_borrow().ok()?, Self::QUESTS_AT)
+    }
+}
+
+impl Referred for Spin {
+    /// The link of the spin's player to a referrer, then the credit of the stake's cut with the
+    /// amount still pending beside it (`referral::CREDIT_SLOT`).
+    const LINK_MARK: usize = Self::MARKERS_AT;
+    const CREDIT_MARK: usize = Self::LINK_MARK + marker::SIZE;
+    const LINK: u64 = crate::SlotsInstruction::LINK_REFERRAL;
+    const CREDIT: u64 = crate::SlotsInstruction::CREDIT_REFERRAL;
+    const PAY: u64 = crate::SlotsInstruction::PAY_REFERRAL;
+
+    fn current(account: &AccountInfo) -> bool {
+        account.data_len() == Self::OBSERVED_SIZE && account.owned_by(&crate::ID)
+    }
+
+    fn exists(account: &AccountInfo) -> bool {
+        account.data_len() >= Self::SIZE && account.owned_by(&crate::ID)
+    }
+
+    fn referral(account: &AccountInfo) -> Option<Referral> {
+        if !Self::has_referral(account.data_len()) { return None; }
+        Referral::read(&account.try_borrow().ok()?, Self::REFERRAL_AT)
+    }
+
+    fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
+        if !Self::has_referral(account.data_len()) { return Err(ProgramError::InvalidAccountData); }
+        section.write(&mut account.try_borrow_mut_data()?, Self::REFERRAL_AT)
+    }
+
+    fn counters<'a>(analytics: &AccountInfo) -> Option<&'a mut referral::Counters> {
+        Analytics::referrals(analytics)
+    }
+
+    fn bring_up(
+        account: &AccountInfo,
+        house: &AccountInfo,
+        analytics: &AccountInfo,
+        ephemeral_vault: &AccountInfo,
+        magic_program: &AccountInfo,
+    ) -> Result<bool, ProgramError> {
+        referrals::bring_up(account, house, analytics, ephemeral_vault, magic_program)
     }
 }

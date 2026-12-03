@@ -1,8 +1,8 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
-use casino_core::magicblock::EPHEMERAL_VAULT_ID;
-use casino_core::{pda, receipt, CoreError};
+use casino_core::{guard, pda, request, CoreError};
 
+use crate::constants::ANALYTICS;
 use crate::instructions::request_collect::payout;
 use crate::state::analytics::Analytics;
 use crate::state::spin::{Spin, SpinStatus};
@@ -30,12 +30,7 @@ impl ResolveCollect {
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
-        if *ephemeral_vault.address() != EPHEMERAL_VAULT_ID {
-            return Err(CoreError::InvalidPDA.into());
-        }
-        pda::validate(program_id, house, &[b"house"])?;
-
-        receipt::require_callback(vault_authority)?;
+        request::settled::<crate::Slots>(vault_authority, house, ephemeral_vault)?;
 
         pda::validate(program_id, spin_account, &[b"spin", self.human.as_ref()])?;
         let (machine_id, amount, mint) = {
@@ -50,7 +45,7 @@ impl ResolveCollect {
             (spin.machine_id, payout(spin, &terms)?, terms.mint)
         };
 
-        pda::validate(program_id, analytics_account, &[b"analytics"])?;
+        guard::require(analytics_account, &ANALYTICS)?;
         let a = Analytics::load_mut(analytics_account)?;
         if amount > 0 {
             casino_core::analytics::record_payout(&mut a.payouts, &mint, amount);

@@ -1,11 +1,13 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
-use casino_core::{pda, receipt, vault, CoreError};
+use casino_core::request::{self, Request};
+use casino_core::{pda, CoreError};
 
 use crate::error::GameError;
 use crate::state::config::{MODE_GAMBLE, MODE_HOLD};
 use crate::state::spin::{Spin, SpinStatus};
 use crate::utils::engine;
+use crate::Slots;
 
 /// Prices the finished spin and asks the vault to pay it. The session key fires this
 /// automatically — on a hold machine it also works mid-sequence, since collecting grid N equals
@@ -62,17 +64,11 @@ impl RequestCollect {
 
         // A win may open a new token slot on the player's ledger; the vault needs the owner's
         // consent, which is the session key signing here.
-        if !wallet.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
-
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
-        if *house_ledger.address() != vault::ledger(house.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
-        if *receipt_account.address() != receipt::address(program_id, wallet.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
+        let request = Request {
+            wallet, user, house, receipt: receipt_account, ephemeral_vault, magic_program,
+            vault_program, house_ledger, magic_context,
+        };
+        request.check::<Slots>()?;
 
         let terms = *Spin::terms(spin_account)?;
         let amount = {
@@ -105,23 +101,9 @@ impl RequestCollect {
         // which marks the result collected.
         let mut movements = Vec::new();
         if amount > 0 {
-            movements.push(receipt::Movement {
-                mint: Pubkey::new_from_array(terms.mint),
-                amount,
-                from: 1,
-                to: 0,
-            });
+            movements.push(request::to_player(&terms.mint, amount));
         }
 
-        receipt::create(
-            vault_program, house, house_ledger, wallet, receipt_account, ephemeral_vault,
-            magic_program, magic_context,
-            program_id,
-            &[b"house", &[house_bump]],
-            &[*user.address(), *house.address()],
-            crate::SlotsInstruction::RESOLVE_COLLECT,
-            &[],
-            &movements,
-        )
+        request.open::<Slots>(crate::SlotsInstruction::RESOLVE_COLLECT, &[], &movements)
     }
 }

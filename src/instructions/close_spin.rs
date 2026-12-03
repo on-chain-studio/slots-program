@@ -1,6 +1,7 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::admin::close_player_account;
 use casino_core::chain::*;
+use casino_core::play::Referred;
 use casino_core::{referral, CoreError};
 
 use crate::constants::ANALYTICS;

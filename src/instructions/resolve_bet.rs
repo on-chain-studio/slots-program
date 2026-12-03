@@ -1,14 +1,15 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use bytemuck::Zeroable;
 use casino_core::chain::*;
-use casino_core::magicblock::{create_ephemeral_account, resize_ephemeral_account, EPHEMERAL_VAULT_ID, MEMBER_READ};
+use casino_core::magicblock::{create_ephemeral_account, resize_ephemeral_account, MEMBER_READ};
+use casino_core::play::{Play, Quested, Referred};
 use casino_core::permission;
 use casino_core::ids::MAGIC_CONTEXT_ID;
 use casino_core::quests::Quests;
 use casino_core::referral::{self, Referral, Referrer};
-use casino_core::{pda, receipt, CoreError};
+use casino_core::{guard, pda, request, CoreError};
 
-use crate::constants::{ANALYTICS, PRIVATE_CASINO};
+use crate::constants::{ANALYTICS, HOUSE_SEEDS};
 use crate::state::analytics::Analytics;
 use crate::state::spin::{self, Spin, SpinStatus};
 use crate::state::Config;
@@ -52,13 +53,8 @@ impl ResolveBet {
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
-        if *ephemeral_vault.address() != EPHEMERAL_VAULT_ID {
-            return Err(CoreError::InvalidPDA.into());
-        }
+        request::settled::<crate::Slots>(vault_authority, house, ephemeral_vault)?;
         pda::validate(program_id, config_account, &[b"config"])?;
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
-
-        receipt::require_callback(vault_authority)?;
 
         let spin_bump = pda::validate(
             program_id, spin_account, &[b"spin", self.human.as_ref()],
@@ -83,15 +79,15 @@ impl ResolveBet {
         // created again. One from before referrals or quests only grows, in place, so its address
         // and the permission keyed to it stay; the house sponsors the difference, as it did the rent.
         if spin_account.data_len() != 0 && spin_account.data_len() < Spin::PERSISTENT_SIZE {
-            receipt::close(magic_program, house, spin_account, ephemeral_vault, house_bump)?;
+            casino_core::receipt::close(magic_program, house, spin_account, ephemeral_vault, crate::constants::HOUSE_BUMP)?;
         }
         if spin_account.data_len() == 0 {
             create_ephemeral_account(house, spin_account, ephemeral_vault, magic_program,
                 Spin::OBSERVED_SIZE as u32,
-                &[&[b"house", &[house_bump]], &[b"spin", self.human.as_ref(), &[spin_bump]]])?;
+                &[HOUSE_SEEDS, &[b"spin", self.human.as_ref(), &[spin_bump]]])?;
         } else if spin_account.data_len() != Spin::OBSERVED_SIZE {
             resize_ephemeral_account(house, spin_account, ephemeral_vault, magic_program,
-                Spin::OBSERVED_SIZE as u32, &[&[b"house", &[house_bump]]])?;
+                Spin::OBSERVED_SIZE as u32, &[HOUSE_SEEDS])?;
             spin_account.try_borrow_mut_data()?[Spin::REFERRAL_AT..].fill(0);
         }
         Spin::set_generation(spin_account, generation)?;
@@ -122,12 +118,12 @@ impl ResolveBet {
 
         permission::upgrade_ephemeral(
             program_id, permission_program, spin_account, &[b"spin", self.human.as_ref(), &[spin_bump]],
-            spin_permission, house, &[b"house", &[house_bump]], ephemeral_vault, magic_program,
-            spin_members(&self.human), MEMBER_READ,
+            spin_permission, house, HOUSE_SEEDS, ephemeral_vault, magic_program,
+            Spin::members(&self.human), MEMBER_READ,
         )?;
 
         // This callback only fires on a settled stake, so the count is settled money.
-        pda::validate(program_id, analytics_account, &[b"analytics"])?;
+        guard::require(analytics_account, &ANALYTICS)?;
         let a = Analytics::load_mut(analytics_account)?;
         a.lamports_in = a.lamports_in.saturating_add(terms.stake_lamports);
         if let Some(slot) = a.bets_placed.get_mut(self.machine_id as usize) {
@@ -140,7 +136,7 @@ impl ResolveBet {
         // The referrer's credit is owed in lamports, so only a SOL stake earns one; a code still
         // links at no cut.
         let amount = if terms.mint == [0; 32] { referral::cut(terms.stake_lamports) } else { 0 };
-        let house_seeds: &[&[u8]] = &[b"house", &[house_bump]];
+        let house_seeds = HOUSE_SEEDS;
         let magic_context = rest.iter().find(|a| *a.address() == MAGIC_CONTEXT_ID);
         match (section.referrer(), self.referrer.0) {
             // A settle without the magic context — an older client's — still settles; it only
@@ -162,8 +158,4 @@ impl ResolveBet {
 
         Ok(())
     }
-}
-
-pub fn spin_members(human: &Pubkey) -> Vec<Pubkey> {
-    permission::ephemeral_members(&[*human, PRIVATE_CASINO])
 }

@@ -17,7 +17,7 @@ path = "src/main.rs"
 [dependencies]
 # The program, for its state types and its argument structs; the client is generated from it.
 slots = { path = "..", features = ["no-entrypoint"] }
-solarium-client = { git = "https://github.com/sensorial-systems/solarium", rev = "85f77a6ac12ea26a65b5e950a0f463e898399939" }
+solarium-client = { git = "https://github.com/on-chain-studio/solarium", rev = "7c43588d5801fd46e491d4322688cef668a6d298" }
 casino-core = { git = "ssh://git@github.com/on-chain-studio/casino-core.git" }
 casino-ops = { git = "ssh://git@github.com/on-chain-studio/casino-ops.git" }
 

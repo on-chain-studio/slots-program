@@ -2,6 +2,7 @@
 //! what names it go. The growing itself is the next bet's, which brings a spin of any other size
 //! to the current one.
 
+use casino_core::play::Referred;
 use casino_core::{marker, observe, quests};
 
 use crate::state::spin::Spin;

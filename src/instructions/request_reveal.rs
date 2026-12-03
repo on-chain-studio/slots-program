@@ -1,8 +1,10 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
+use casino_core::guard;
 use casino_core::{pda, vrf, CoreError};
 
 use crate::state::spin::{Spin, SpinStatus};
+use crate::constants::HOUSE_SEEDS;
 
 /// Asks the VRF for this round's seed. Permissionless and retryable (from `Bought` *or*
 /// `Requested`), so a dropped oracle callback cannot strand a paid bet — anyone may re-fire it,
@@ -40,7 +42,7 @@ impl RequestReveal {
             return Err(ProgramError::IncorrectProgramId);
         }
 
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
+        guard::house::<crate::Slots>(house)?;
         let identity_bump = pda::validate(program_id, identity, &[b"identity"])?;
         pda::validate(program_id, spin_account, &[b"spin", user.address().as_ref()])?;
 
@@ -80,7 +82,7 @@ impl RequestReveal {
             }],
             // Reject delayed answers from earlier bets or rounds.
             [round.to_le_bytes(), generation.to_le_bytes()].concat(),
-            &[b"house", &[house_bump]],
+            HOUSE_SEEDS,
             true,
         )
     }

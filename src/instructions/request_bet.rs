@@ -1,9 +1,11 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
 use casino_core::referral::Referrer;
-use casino_core::{pda, receipt, vault, CoreError};
+use casino_core::request::{self, Request};
+use casino_core::pda;
 
 use crate::state::Config;
+use crate::Slots;
 
 /// Places a bet: a receipt for the whole stake, player → house. The settle callback creates the
 /// ephemeral `["spin", user]` with its terms copied from the shelf — so the bet exists if and
@@ -35,25 +37,14 @@ impl RequestBet {
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
-        if !wallet.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
+        let request = Request {
+            wallet, user, house, receipt: receipt_account, ephemeral_vault, magic_program,
+            vault_program, house_ledger, magic_context,
+        };
+        request.check::<Slots>()?;
         pda::validate(program_id, config_account, &[b"config"])?;
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
-        if *house_ledger.address() != vault::ledger(house.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
-        if *receipt_account.address() != receipt::address(program_id, wallet.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
 
         let machine = Config::item(config_account, self.machine_id)?;
-        let stake = machine.stake_lamports;
-        let mint = Pubkey::new_from_array(machine.mint);
-
-        // The whole stake to the house — no jackpot cut here; the return target lives in the
-        // machine itself.
-        let movements = vec![receipt::Movement { mint, amount: stake, from: 0, to: 1 }];
 
         // The consenter rides the args so the callback can record it on the spin: the vault is
         // about to prove this key may act for the user, and the round decisions reuse that proof.
@@ -62,15 +53,11 @@ impl RequestBet {
         args.extend_from_slice(wallet.address().as_ref());
         args.extend_from_slice(self.referrer.bytes());
 
-        receipt::create(
-            vault_program, house, house_ledger, wallet, receipt_account, ephemeral_vault,
-            magic_program, magic_context,
-            program_id,
-            &[b"house", &[house_bump]],
-            &[*user.address(), *house.address()],
-            crate::SlotsInstruction::RESOLVE_BET,
-            &args,
-            &movements,
+        // The whole stake to the house — no jackpot cut here; the return target lives in the
+        // machine itself.
+        request.open::<Slots>(
+            crate::SlotsInstruction::RESOLVE_BET, &args,
+            &[request::to_house(&machine.mint, machine.stake_lamports)],
         )
     }
 }
