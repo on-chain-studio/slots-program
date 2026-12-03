@@ -1,7 +1,7 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
 use casino_core::request::{self, Request};
-use casino_core::{pda, CoreError};
+use casino_core::{guard, pda, CoreError};
 
 use crate::error::GameError;
 use crate::state::config::{MODE_GAMBLE, MODE_HOLD};
@@ -16,7 +16,8 @@ use crate::Slots;
 /// Only successful settlement marks the result collected. Marking it here would let an
 /// abandoned payout request consume a win without paying it.
 /// Accounts: [user, house, spin, receipt, ephemeral_vault, magic_program, vault_program,
-///            wallet (signer), house_ledger, magic_context]
+///            wallet (signer), house_ledger, magic_context,
+///            session store (only read, mid-decision, for a key the spin does not carry)]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct RequestCollect;
 
@@ -59,6 +60,7 @@ impl RequestCollect {
         wallet: &AccountInfo,
         house_ledger: &AccountInfo,
         magic_context: &AccountInfo,
+        session_store: Option<&AccountInfo>,
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
@@ -72,7 +74,7 @@ impl RequestCollect {
 
         let terms = *Spin::terms(spin_account)?;
         let amount = {
-            let spin = Spin::load(spin_account)?;
+            let spin = Spin::load_mut(spin_account)?;
             if spin.user != user.address().to_bytes() {
                 return Err(CoreError::Unauthorized.into());
             }
@@ -82,7 +84,7 @@ impl RequestCollect {
             pda::validate(program_id, spin_account, &[b"spin", user.address().as_ref()])?;
             let amount = payout(spin, &terms)?;
             // While a round decision is still open — a hold respin, or a gamble win that can
-            // ride further — only the consenter may collect. Otherwise a stranger could
+            // ride further — only one who may act for the player collects. Otherwise a stranger could
             // force-settle the current grid and rob the player of their remaining respins or
             // ladder climbs. Once nothing is left to decide, collect stays permissionless so an
             // abandoned finished spin can still be collected by anyone.
@@ -91,8 +93,8 @@ impl RequestCollect {
                 MODE_GAMBLE => amount > 0 && spin.round < terms.gamble_rungs as u64,
                 _ => false,
             };
-            if deciding && wallet.address().to_bytes() != spin.consenter {
-                return Err(CoreError::Unauthorized.into());
+            if deciding {
+                guard::acts_for::<Slots>(wallet, &spin.user, &mut spin.consenter, session_store)?;
             }
             amount
         };

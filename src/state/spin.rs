@@ -40,9 +40,9 @@ pub struct Spin {
     pub discriminator: u64,
     pub version:       u64,
     pub user:          [u8; 32],
-    /// The session key that consented to the buying receipt. The vault proved it may act for
-    /// this user when the stake settled, so the round decisions — hold, gamble — accept its
-    /// signature without another wallet prompt. The user's own key always works too.
+    /// The key that last proved it may act for this user: the one that consented to the buying
+    /// receipt, which the vault checked when the stake settled, or one a later decision checked
+    /// against the session store. It stays good for the whole spin (`casino_core::guard::acts_for`).
     pub consenter:     [u8; 32],
     pub machine_id:    u64,
     pub status:        u64,

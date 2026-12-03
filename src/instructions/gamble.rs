@@ -1,20 +1,20 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
-use casino_core::{pda, CoreError};
+use casino_core::{guard, pda, CoreError};
 
 use crate::error::GameError;
 use crate::state::config::MODE_GAMBLE;
 use crate::state::spin::{Spin, SpinStatus};
 use crate::utils::engine;
 
-/// Applies the seen result and commits the win to one more rung of the ladder. Signed by the
-/// player or the recorded consenter. Same ordering rule as `Hold`: the decision to risk it is on
+/// Applies the seen result and commits the win to one more rung of the ladder. Signed by one
+/// who may act for the player. Same ordering rule as `Hold`: the decision to risk it is on
 /// chain before the flip's randomness can exist.
 ///
 /// Round 0 applies the base spin — there must be a win to risk. Later rounds apply the previous
 /// flip: a won flip doubles what rides, a lost one leaves nothing to climb with, and the way off
 /// the ladder at any point — banked, busted, or done — is `RequestCollect`.
-/// Accounts: [signer, spin]
+/// Accounts: [signer, spin, session store (only read for a key the spin does not carry)]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct Gamble;
 
@@ -24,20 +24,14 @@ impl Gamble {
         &self,
         signer: &AccountInfo,
         spin_account: &AccountInfo,
+        session_store: Option<&AccountInfo>,
     ) -> ProgramResult {
         let program_id = &crate::ID;
-
-        if !signer.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
 
         let terms = *Spin::terms(spin_account)?;
         let spin = Spin::load_mut(spin_account)?;
 
-        let key = signer.address().to_bytes();
-        if key != spin.user && key != spin.consenter {
-            return Err(CoreError::Unauthorized.into());
-        }
+        guard::acts_for::<crate::Slots>(signer, &spin.user, &mut spin.consenter, session_store)?;
         pda::validate(program_id, spin_account, &[b"spin", spin.user.as_ref()])?;
 
         if terms.mode != MODE_GAMBLE {

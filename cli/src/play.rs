@@ -92,12 +92,12 @@ impl Round<'_, '_> {
     }
 
     /// Finishes a spin an earlier run left behind; collecting it is the only way to bet again.
-    /// While a decision is still open only the consenter recorded on the spin may collect — that
-    /// run's session key, which this run does not have. The wallet may always decide, though, so
-    /// it plays the spin out: it holds every reel, which is collecting the grid on show, or rides
-    /// the ladder, round by round, until nothing is left to decide and anyone may collect.
+    /// The key written on the spin is that run's; this run's is checked against the session store
+    /// on its first decision and takes its place. It plays the spin out: it holds every reel,
+    /// which is collecting the grid on show, or rides the ladder, round by round, until nothing
+    /// is left to decide.
     async fn finish_leftover(&self) -> Result<bool> {
-        let wallet = self.player.wallet;
+        let session = self.player.session.pubkey();
         let mut found = false;
         while let Some((spin, terms)) = self.spin_with_terms().await? {
             if spin.status == COLLECTED {
@@ -119,13 +119,13 @@ impl Round<'_, '_> {
                 break;
             }
             let decide = if terms.mode == MODE_HOLD {
-                generated::Slots::hold_instruction(wallet.pubkey(), spin_of(&self.user()), Hold { mask: terms.reel_mask() as u8 })
+                generated::Slots::hold_instruction(session, spin_of(&self.user()), [self.player.store()], Hold { mask: terms.reel_mask() as u8 })
             } else {
-                generated::Slots::gamble_instruction(wallet.pubkey(), spin_of(&self.user()))
+                generated::Slots::gamble_instruction(session, spin_of(&self.user()), [self.player.store()])
             };
-            self.at.send(&[built(decide)?], &[wallet]).await?;
+            self.player.play(&self.at, &[built(decide)?]).await?;
             self.wait(BOUGHT, "the leftover spin's decision").await?;
-            println!("  ✅ played the leftover spin on as the wallet (round {})", spin.round + 1);
+            println!("  ✅ played the leftover spin on with this run's session key (round {})", spin.round + 1);
         }
         Ok(found)
     }
@@ -134,7 +134,7 @@ impl Round<'_, '_> {
         let (user, session) = (self.user(), self.player.session.pubkey());
         let request = built(generated::Slots::request_collect_instruction(
             user, house(), spin_of(&user), self.player.receipt(), EPHEMERAL_VAULT, MAGIC_PROGRAM, VAULT_PROGRAM, session,
-            Treasury::house::<Slots>().ledger, MAGIC_CONTEXT,
+            Treasury::house::<Slots>().ledger, MAGIC_CONTEXT, [self.player.store()],
         ))?;
         let resolve = built(generated::Slots::resolve_collect_instruction(
             self.player.receipt(), vault::authority(), house(), spin_of(&user), EPHEMERAL_VAULT, MAGIC_PROGRAM, analytics(),
@@ -180,7 +180,7 @@ pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, re
     if terms.mode == MODE_HOLD {
         // Keep reel 0 through two respins: each grid lands on chain, its stops visible after it.
         for respin in 1..terms.rounds {
-            let hold = built(generated::Slots::hold_instruction(player.session.pubkey(), spin_of(&player.key()), Hold { mask: 0b001 }))?;
+            let hold = built(generated::Slots::hold_instruction(player.session.pubkey(), spin_of(&player.key()), [player.store()], Hold { mask: 0b001 }))?;
             player.play(&round.at, &[hold]).await?;
             let spin = round.wait(BOUGHT, "the hold").await?;
             println!("  ✅ held reel 0 → round {}, stops so far {:?}", spin.round, &spin.stops[..3]);
@@ -188,7 +188,7 @@ pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, re
         }
     } else if terms.mode == MODE_GAMBLE {
         // Climb one rung if the base spin won; a losing base is refused the climb.
-        let gamble = built(generated::Slots::gamble_instruction(player.session.pubkey(), spin_of(&player.key())))?;
+        let gamble = built(generated::Slots::gamble_instruction(player.session.pubkey(), spin_of(&player.key()), [player.store()]))?;
         match player.play(&round.at, &[gamble]).await {
             Ok(_) => {
                 let spin = round.wait(BOUGHT, "the gamble").await?;

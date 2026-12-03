@@ -1,19 +1,20 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
-use casino_core::{pda, CoreError};
+use casino_core::{guard, pda, CoreError};
 
 use crate::error::GameError;
 use crate::state::config::MODE_HOLD;
 use crate::state::spin::{Spin, SpinStatus};
 use crate::utils::engine;
 
-/// Applies the seen grid and commits which reels ride into the respin. Signed by the player or
-/// the recorded consenter — never permissionless, or a stranger could choose a victim's holds.
+/// Applies the seen grid and commits which reels ride into the respin. Signed by one who may act for
+/// the player (`casino_core::guard::acts_for`) — never permissionless, or a stranger could choose
+/// a victim's holds.
 ///
 /// The ordering is the security property: the mask is committed *here*, and only then can
 /// `RequestReveal` ask for the next seed. No instruction exists that can produce round N+1's
 /// randomness while round N's decision is open.
-/// Accounts: [signer, spin]
+/// Accounts: [signer, spin, session store (only read for a key the spin does not carry)]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct Hold {
     pub mask: u8,
@@ -25,20 +26,14 @@ impl Hold {
         &self,
         signer: &AccountInfo,
         spin_account: &AccountInfo,
+        session_store: Option<&AccountInfo>,
     ) -> ProgramResult {
         let program_id = &crate::ID;
-
-        if !signer.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
 
         let terms = *Spin::terms(spin_account)?;
         let spin = Spin::load_mut(spin_account)?;
 
-        let key = signer.address().to_bytes();
-        if key != spin.user && key != spin.consenter {
-            return Err(CoreError::Unauthorized.into());
-        }
+        guard::acts_for::<crate::Slots>(signer, &spin.user, &mut spin.consenter, session_store)?;
         pda::validate(program_id, spin_account, &[b"spin", spin.user.as_ref()])?;
 
         if terms.mode != MODE_HOLD {

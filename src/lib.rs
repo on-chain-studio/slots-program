@@ -224,13 +224,13 @@ impl Slots {
     }
 
     #[instruction(discriminator = 20)]
-    pub fn hold<'a>(&self, signer: &Signer<'a>, spin: &mut Account<'a>, args: hold::Hold) -> Result<()> {
-        Ok(args.process(signer.info.as_view(), spin.info.as_view())?)
+    pub fn hold<'a>(&self, signer: &Signer<'a>, spin: &mut Account<'a>, rest: &Remaining<'a>, args: hold::Hold) -> Result<()> {
+        Ok(args.process(signer.info.as_view(), spin.info.as_view(), rest.iter().next().map(|store| store.as_view()))?)
     }
 
     #[instruction(discriminator = 21)]
-    pub fn gamble<'a>(&self, signer: &Signer<'a>, spin: &mut Account<'a>) -> Result<()> {
-        Ok(gamble::Gamble.process(signer.info.as_view(), spin.info.as_view())?)
+    pub fn gamble<'a>(&self, signer: &Signer<'a>, spin: &mut Account<'a>, rest: &Remaining<'a>) -> Result<()> {
+        Ok(gamble::Gamble.process(signer.info.as_view(), spin.info.as_view(), rest.iter().next().map(|store| store.as_view()))?)
     }
 
     #[instruction(discriminator = 22)]
@@ -246,11 +246,12 @@ impl Slots {
         wallet: &Signer<'a>,
         house_ledger: &mut Account<'a>,
         magic_context: &mut Account<'a>,
+        rest: &Remaining<'a>,
     ) -> Result<()> {
         Ok(request_collect::RequestCollect.process(
             user.info.as_view(), house.info.as_view(), spin.info.as_view(), receipt.info.as_view(), ephemeral_vault.info.as_view(),
             magic_program.info.as_view(), vault_program.info.as_view(), wallet.info.as_view(), house_ledger.info.as_view(),
-            magic_context.info.as_view(),
+            magic_context.info.as_view(), rest.iter().next().map(|store| store.as_view()),
         )?)
     }
 
