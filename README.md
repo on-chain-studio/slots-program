@@ -27,8 +27,9 @@ own choice; a rung above fair, or below the 45% typo floor, is unpublishable.
 
 ## The shelf
 
-Two machines, each published at two stakes — RTP is a ratio, so the strips are shared and the
-stake only scales the payout:
+The sheet (`scripts/machines.json`) holds five entries. Two three-reel machines are each published
+at two stakes — RTP is a ratio, so the strips are shared and the stake only scales the payout — and
+a five-reel machine stands alone:
 
 | id | machine | mode | stake | loop |
 | --- | --- | --- | --- | --- |
@@ -36,6 +37,10 @@ stake only scales the payout:
 | 1 | GOLD RUSH | `MODE_LINES` | 0.05 | the same maths at the higher stake; x80 = 4 SOL is the shelf's top win. |
 | 2 | GRAVITY WELL | `MODE_HOLD` | 0.005 | three grids; between them the player commits which reels ride. |
 | 3 | BLACK HOLE | `MODE_HOLD` | 0.05 | the same maths at the higher stake. |
+| 4 | GOLD RUSH FIVE | `MODE_LINES` | 0.1 | five reels, nine lines; a run of three or more alike inside a line's span pays (`engine/src/runs.rs`). |
+
+Each entry also says where it is listed (`shown_in`, the `SHOWN_IN_*` bits in `src/state/config.rs`):
+ids 0–3 in the arcade, id 4 on the casino floor.
 
 The volatility profiles follow the *mechanics*, not the themes: holding well multiplies a pay
 table's return several-fold (enumerated, not estimated), so the hold machines are structurally the
@@ -110,11 +115,17 @@ cd cli
 cargo run -- setup                   # initialize, open + float the house ledger (5 SOL on mainnet, 1 on devnet), delegate
 cargo run -- publish                 # publish scripts/machines.json (machines already on chain are skipped)
 cargo run -- verify                  # must say: the chain matches the sheet exactly
-cargo run -- play [0|1|2|3]          # one real spin end to end, as the machine's mode plays (--close closes the ledger)
+cargo run -- play [machine]          # one real spin end to end on the shelf's machine at that index (0 by default), as its mode plays (--close closes the ledger)
 cargo run -- clear-ledger [wallet]   # empty and close a wallet's ledger, permission and session store
 cargo run -- reclaim                 # the test player's SOL back to the admin
 cargo run -- status [player]         # where every account is, what the ledgers hold
 cargo run -- shelf | analytics | spin [player]
+cargo run -- close-spin <player>     # admin: drops a stranded spin, its rent back to the house
+cargo run -- referral [wallet]       # a player's referral section: who referred them, what they are owed and have earned
+cargo run -- claim-referral <wallet> # the house pays what the wallet is owed as a referrer into its ledger; the wallet signs
+cargo run -- grow-analytics          # admin, basenet: room for the referral counters (undelegate-pda analytics first, delegate-pda analytics after)
+cargo run -- sync-analytics-permission   # admin: the analytics permission back to the program's members
+cargo run -- delegate-pda <seed> | undelegate-pda <seed>   # one of the game's own PDAs to a rollup, or home
 cargo run -- grow-shelf [n] | move <tee|er> | float <sol> | where | help
 ```
 
