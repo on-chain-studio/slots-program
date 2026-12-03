@@ -65,7 +65,7 @@ pub mod utils {
         "casino-core/instructions/admin.rs",
         delegate = 2, undelegate = 3, request_undelegation = 4, open_ledger = 8,
         delegate_treasury = 9, undelegate_treasury = 10, close_ledger = 11, authorize_treasury = 12,
-        set_privacy = 13, withdraw_house = 14, sync_analytics_permission = 35,
+        set_privacy = 13, withdraw_house = 14, sync_analytics_permission = 35, write_account = 36,
     ),
     include(
         "casino-core/instructions/play.rs",

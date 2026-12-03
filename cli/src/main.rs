@@ -49,7 +49,7 @@ mod generated {
 
 pub use generated::Slots;
 
-casino_ops::admin_instructions!(Slots, grow_config);
+casino_ops::admin_instructions!(Slots, grow_config, write_account);
 
 impl Game for Slots {
     type Program = slots::Slots;

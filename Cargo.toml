@@ -12,6 +12,8 @@ default = ["pinocchio"]
 # Solarium's `#[program]` generates the Pinocchio dispatch when the program crate has this on.
 pinocchio = []
 no-entrypoint = []
+# Devnet-only operator tools (`write_account`). Never on for a mainnet build.
+devnet = ["casino-core/devnet"]
 
 [dependencies]
 solarium = { git = "https://github.com/on-chain-studio/solarium", rev = "7c43588d5801fd46e491d4322688cef668a6d298" }

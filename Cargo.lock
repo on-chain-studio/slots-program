@@ -609,7 +609,7 @@ dependencies = [
 [[package]]
 name = "casino-core"
 version = "0.1.0"
-source = "git+ssh://git@github.com/on-chain-studio/casino-core.git#81a4c7e058259e8bf522f091c3f6664f14590a35"
+source = "git+ssh://git@github.com/on-chain-studio/casino-core.git#13495ced233944ba90e97c6a72af6b80eaf90bc1"
 dependencies = [
  "borsh",
  "bytemuck",

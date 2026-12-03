@@ -18,11 +18,12 @@ with Solarium's `#[program]`, on top of `casino-core`. Also holds the game engin
 
 ## Entry points
 - Program: the `#[program]` block in `src/lib.rs` (Solarium generates the dispatch).
-- Build: `cargo build-sbf` → `target/deploy/slots.so`. No devnet feature flag exists.
+- Build: `cargo build-sbf` → `target/deploy/slots.so`. Devnet builds add `--features devnet`, which turns on `write_account` (36), the raw write for making old-layout accounts; a mainnet build never has it, and there 36 refuses everything.
 - Cli: `cd cli && cargo run -- <command>` (`setup`, `publish`, `verify`, `play [machine]`, `status`, `where`, `help`). Devnet unless `--mainnet`; TEE unless `--public`.
 - Tests: `cargo test`; `cargo test --test program -- --ignored`; `(cd engine && cargo test --release)`.
 
 ## Invariants
+- The `devnet` feature is never on for a mainnet build: `write_account` can write any account the program owns.
 - Instruction numbers are append-only and never reused. 1–14 match the other games.
 - 200k compute units is the hard limit. Never raise it.
 - After `cargo build-sbf`, grep the output for `Stack offset`: it prints an error and still exits 0. Solarium inlines all instructions into one 4096-byte frame.
