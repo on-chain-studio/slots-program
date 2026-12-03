@@ -85,9 +85,6 @@ independent per reel, three consecutive positions visible. Odds are emergent, so
 `analysis::report` *enumerates* them — all 8000 stops, the hold machine under optimal play via a
 DP over hold masks. Nothing is sampled.
 
-`examples/solve.rs` is the balancing tool: hill-climbs counts and multipliers against the exact
-enumerator and writes the machine sheet.
-
 ## Build & test
 
 ```
