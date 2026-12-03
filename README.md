@@ -110,16 +110,18 @@ cd cli
 cargo run -- setup                   # initialize, open + float the house ledger (5 SOL on mainnet, 1 on devnet), delegate
 cargo run -- publish                 # publish scripts/machines.json (machines already on chain are skipped)
 cargo run -- verify                  # must say: the chain matches the sheet exactly
-cargo run -- play [0|1|2|3]          # one real spin end to end, as the machine's mode plays (--close reclaims the ledger)
-cargo run -- clear-ledger <wallet>   # empty and close a wallet's ledger, permission and session store
+cargo run -- play [0|1|2|3]          # one real spin end to end, as the machine's mode plays (--close closes the ledger)
+cargo run -- clear-ledger [wallet]   # empty and close a wallet's ledger, permission and session store
+cargo run -- reclaim                 # the test player's SOL back to the admin
 cargo run -- status [player]         # where every account is, what the ledgers hold
 cargo run -- shelf | analytics | spin [player]
 cargo run -- grow-shelf [n] | move <tee|er> | float <sol> | where | help
 ```
 
 Devnet unless `--mainnet`; the TEE unless `--public` (the public ER shows every failed
-transaction's logs). The admin key is `--keypair`, `$CASINO_ADMIN_KEYPAIR` (the shared keys folder's
-`~/keys/casino_admin.json`, say), or the Solana CLI's own. `play` plays as that key unless
+transaction's logs). The admin key is `--keypair`, `$CASINO_ADMIN_KEYPAIR`, or
+the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`): devnet's `devk…`, mainnet's `casino_admin`. `play` plays as the test player (`casino_test_player.json` in the keys folder, one wallet
+for every game, sent what a run is short of by the admin on devnet) unless
 `--wallet` names another keypair, with a session key the vault authorizes for the run, the way the
 browser client plays; a spin an interrupted run left behind is played out and collected first.
 `move tee` is how the house, the analytics and the house ledger come home from another validator

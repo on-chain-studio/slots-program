@@ -9,7 +9,7 @@ use casino_core::ids::{PERMISSION_PROGRAM, VAULT_PROGRAM, VRF_PROGRAM};
 use casino_core::permission;
 use casino_ops::magicblock::{EPHEMERAL_VAULT, MAGIC_CONTEXT, MAGIC_PROGRAM, SLOT_HASHES, VRF_EPHEMERAL_QUEUE};
 use casino_ops::vault::{self, SYSTEM_PROGRAM};
-use casino_ops::{sol, Chain, Endpoint, Instruction, Keypair, Player, Pubkey, Signer, Treasury};
+use casino_ops::{built, hex, Account, sol, Chain, Endpoint, Keypair, Player, Pubkey, Signer, Treasury};
 use slots::instructions::request_collect::payout;
 use slots::instructions::{hold::Hold, request_bet::RequestBet, resolve_bet::ResolveBet, resolve_collect::ResolveCollect};
 use slots::state::config::{MachineConfig, MODE_GAMBLE, MODE_HOLD};
@@ -23,8 +23,8 @@ const COLLECTED: u64 = SpinStatus::Collected as u64;
 /// `NothingToCollect`: a gamble on a base spin that won nothing.
 const NOTHING_TO_COLLECT: &str = "Custom(9)";
 
-fn built(result: solarium_client::result::Result<Instruction>) -> Result<Instruction> {
-    result.map_err(|e| anyhow::anyhow!("{e}"))
+fn read(account: Option<&Account>) -> Option<Spin> {
+    account.and_then(|a| casino_ops::decode::<Spin>(&a.data)).filter(|s| s.discriminator == spin::DISCRIMINATOR)
 }
 
 struct Round<'p, 'c> {
@@ -39,11 +39,6 @@ impl Round<'_, '_> {
         self.player.key()
     }
 
-    async fn spin(&self) -> Result<Option<Spin>> {
-        let account = self.at.account(&spin_of(&self.user())).await?;
-        Ok(account.and_then(|a| casino_ops::decode::<Spin>(&a.data)).filter(|s| s.discriminator == spin::DISCRIMINATOR))
-    }
-
     /// The spin with the terms it was bought under, printed after it on the account.
     async fn spin_with_terms(&self) -> Result<Option<(Spin, MachineConfig)>> {
         let Some(account) = self.at.account(&spin_of(&self.user())).await? else {
@@ -55,7 +50,7 @@ impl Round<'_, '_> {
     }
 
     async fn wait(&self, status: u64, label: &str) -> Result<Spin> {
-        self.player.until(label, async || Ok(self.spin().await?.filter(|s| s.status == status))).await
+        self.at.until(&spin_of(&self.user()), label, |account| read(account).filter(|s| s.status == status)).await
     }
 
     async fn bet(&self, machine: u64) -> Result<()> {
@@ -142,11 +137,7 @@ impl Round<'_, '_> {
         ))?;
         self.player.play(&self.at, &[request, self.player.settle::<Slots>(resolve)]).await?;
         // Older programs close the spin instead.
-        self.player
-            .until("the spin collected", async || {
-                Ok(self.spin().await?.is_none_or(|s| s.status == COLLECTED).then_some(()))
-            })
-            .await
+        self.at.until(&spin_of(&user), "the spin collected", |account| read(account).is_none_or(|s| s.status == COLLECTED).then_some(())).await
     }
 }
 
@@ -156,7 +147,6 @@ pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, re
     };
     let terms: MachineConfig = terms;
     let player = Player::new(chain, wallet, slots::ID);
-    let before_wallet = chain.balance(&player.key()).await?;
     println!("machine {machine} ({})  player {}\n", crate::machines::mode_name(terms.mode), player.key());
 
     println!("1. player ledger");
@@ -206,19 +196,5 @@ pub async fn play(chain: &Chain, wallet: &Keypair, machine: u64, close: bool, re
     let delta = after as i128 - before as i128;
     println!("  ✅ spin closed. ledger {}{} SOL this spin", if delta >= 0 { "+" } else { "-" }, sol(delta.unsigned_abs() as u64));
 
-    if close {
-        println!("5. reclaim");
-        let withdrawn = player.withdraw_all().await?;
-        println!("  ✅ withdrew {} SOL back to the wallet", sol(withdrawn));
-    }
-    let after_wallet = chain.balance(&player.key()).await?;
-    println!(
-        "\nthis run cost {} SOL from the wallet (deposits included; the ledger persists)",
-        sol(before_wallet.saturating_sub(after_wallet))
-    );
-    Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    player.finish(close).await
 }
