@@ -26,7 +26,7 @@ own choice; a rung above fair, or below the 45% typo floor, is unpublishable.
 
 ## The shelf
 
-The sheet (`scripts/machines.json`) holds five entries. Two three-reel machines are each published
+The sheet holds five entries. Two three-reel machines are each published
 at two stakes — RTP is a ratio, so the strips are shared and the stake only scales the payout — and
 a five-reel machine stands alone:
 
@@ -86,7 +86,7 @@ independent per reel, three consecutive positions visible. Odds are emergent, so
 DP over hold masks. Nothing is sampled.
 
 `examples/solve.rs` is the balancing tool: hill-climbs counts and multipliers against the exact
-enumerator and writes `scripts/machines.json`.
+enumerator and writes the machine sheet.
 
 ## Build & test
 
