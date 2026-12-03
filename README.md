@@ -8,9 +8,8 @@ vault and its receipts, MagicBlock's delegation, ephemeral accounts, TEE permiss
 `ephemeral-rollups-pinocchio`, MagicBlock's own crate), the config shelf, and the admin instructions 2–4, 6 and
 8–14. Permissions are created once and never updated.
 
-Program id: `SLoTSdnmBH5KtNJjhEYw1MeWTKAfRnFfQTTcpgwRn2Q` (`~/keys/slots_program.json`) —
-live on devnet, upgrade authority casino_admin. `slots-ops` (below) picks the cluster with
-`--mainnet`; the admin key is casino_admin on both, and it is the only admin: the dev key reads the
+Program id: `SLoTSdnmBH5KtNJjhEYw1MeWTKAfRnFfQTTcpgwRn2Q` — live on mainnet. `slots-ops` (below)
+picks the cluster with `--mainnet`; one ops key is the only admin, and the dev key reads the
 analytics and nothing more.
 
 ## Money
@@ -130,9 +129,8 @@ cargo run -- grow-shelf [n] | move <tee|er> | float <sol> | where | help
 ```
 
 Devnet unless `--mainnet`; the TEE unless `--public` (the public ER shows every failed
-transaction's logs). The admin key is `--keypair`, `$CASINO_ADMIN_KEYPAIR`, or
-the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`): devnet's `devk…`, mainnet's `casino_admin`. `play` plays as the test player (`casino_test_player.json` in the keys folder, one wallet
-for every game, sent what a run is short of by the admin on devnet) unless
+transaction's logs). The admin key is `--keypair` or `$CASINO_ADMIN_KEYPAIR`.
+`play` plays as a persistent test player (one wallet for every game, sent what a run is short of by the admin on devnet) unless
 `--wallet` names another keypair, with a session key the vault authorizes for the run, the way the
 browser client plays; a spin an interrupted run left behind is played out and collected first.
 `move tee` is how the house, the analytics and the house ledger come home from another validator

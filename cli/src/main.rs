@@ -17,8 +17,8 @@
 //! slots-ops grow-analytics          room for the referral counters (undelegate analytics first)
 //! ```
 //!
-//! Devnet unless `--mainnet`; the TEE unless `--public`; the admin key is `--keypair`,
-//! `$CASINO_ADMIN_KEYPAIR` or the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`).
+//! Devnet unless `--mainnet`; the TEE unless `--public`; the admin key is `--keypair`
+//! or `$CASINO_ADMIN_KEYPAIR`.
 
 mod machines;
 mod play;

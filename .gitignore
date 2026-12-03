@@ -11,3 +11,6 @@ keys/
 # Local machine state
 .DS_Store
 .claude/settings.local.json
+
+# Working notes for the coding agent: kept locally, not published.
+CLAUDE.md
