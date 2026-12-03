@@ -14,3 +14,6 @@ keys/
 
 # Working notes for the coding agent: kept locally, not published.
 CLAUDE.md
+
+# Operator tooling: kept locally, not published.
+cli/

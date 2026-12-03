@@ -8,8 +8,8 @@ vault and its receipts, MagicBlock's delegation, ephemeral accounts, TEE permiss
 `ephemeral-rollups-pinocchio`, MagicBlock's own crate), the config shelf, and the admin instructions 2–4, 6 and
 8–14. Permissions are created once and never updated.
 
-Program id: `SLoTSdnmBH5KtNJjhEYw1MeWTKAfRnFfQTTcpgwRn2Q` — live on mainnet. `slots-ops` (below)
-picks the cluster with `--mainnet`; one ops key is the only admin, and the dev key reads the
+Program id: `SLoTSdnmBH5KtNJjhEYw1MeWTKAfRnFfQTTcpgwRn2Q` — live on mainnet. One ops key is the only
+admin, and the dev key reads the
 analytics and nothing more.
 
 ## Money
@@ -86,9 +86,7 @@ independent per reel, three consecutive positions visible. Odds are emergent, so
 DP over hold masks. Nothing is sampled.
 
 `examples/solve.rs` is the balancing tool: hill-climbs counts and multipliers against the exact
-enumerator and writes `scripts/machines.json`. Republishing is `slots-ops publish`;
-`slots-ops verify` reads every machine back off the chain, byte for byte, and is the only proof a
-publish landed.
+enumerator and writes `scripts/machines.json`.
 
 ## Build & test
 
@@ -99,39 +97,3 @@ cargo test --test program -- --ignored
                                      # the built .so run in Mollusk: dispatch, refusals, hold, VRF
 (cd engine && cargo test --release)  # engine: determinism, RTP enumeration, hold DP, parity
 ```
-
-## Operating it
-
-`cli/` is `slots-ops`, the operator's tool. Every instruction it sends is built by the client
-Solarium generates from the `#[program]` block in `src/lib.rs`, and every account it reads is cast
-into the program's own state types; what every game's tooling shares — the clusters, the admin
-key, the TEE login, the treasury instructions, moving between rollups — is
-[`casino-ops`](https://github.com/on-chain-studio/casino-ops). It is a workspace of its own, so
-`cargo build-sbf` and `cargo test` here never build it.
-
-```
-cd cli
-cargo run -- setup                   # initialize, open + float the house ledger (5 SOL on mainnet, 1 on devnet), delegate
-cargo run -- publish                 # publish scripts/machines.json (machines already on chain are skipped)
-cargo run -- verify                  # must say: the chain matches the sheet exactly
-cargo run -- play [machine]          # one real spin end to end on the shelf's machine at that index (0 by default), as its mode plays (--close closes the ledger)
-cargo run -- clear-ledger [wallet]   # empty and close a wallet's ledger, permission and session store
-cargo run -- reclaim                 # the test player's SOL back to the admin
-cargo run -- status [player]         # where every account is, what the ledgers hold
-cargo run -- shelf | analytics | spin [player]
-cargo run -- close-spin <player>     # admin: drops a stranded spin, its rent back to the house
-cargo run -- referral [wallet]       # a player's referral section: who referred them, what they are owed and have earned
-cargo run -- claim-referral <wallet> # the house pays what the wallet is owed as a referrer into its ledger; the wallet signs
-cargo run -- grow-analytics          # admin, basenet: room for the referral counters (undelegate-pda analytics first, delegate-pda analytics after)
-cargo run -- sync-analytics-permission   # admin: the analytics permission back to the program's members
-cargo run -- delegate-pda <seed> | undelegate-pda <seed>   # one of the game's own PDAs to a rollup, or home
-cargo run -- grow-shelf [n] | move <tee|er> | float <sol> | where | help
-```
-
-Devnet unless `--mainnet`; the TEE unless `--public` (the public ER shows every failed
-transaction's logs). The admin key is `--keypair` or `$CASINO_ADMIN_KEYPAIR`.
-`play` plays as a persistent test player (one wallet for every game, sent what a run is short of by the admin on devnet) unless
-`--wallet` names another keypair, with a session key the vault authorizes for the run, the way the
-browser client plays; a spin an interrupted run left behind is played out and collected first.
-`move tee` is how the house, the analytics and the house ledger come home from another validator
-and go to the TEE.
